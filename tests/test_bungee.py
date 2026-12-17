@@ -78,3 +78,43 @@ def test_live_backend_switching(monkeypatch):
     assert try_handle_meta_command("open chrome", cfg) is False
 
 
+def test_refract_ui_states_and_themes(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: f"C:\\bin\\{name}")
+    from bungee.ui import BungeeOverlayApp
+
+    app = BungeeOverlayApp(Config(backend="gemini", dry_run=True), theme="daylight")
+    try:
+        app.root.update()
+        assert app._logo_img is not None
+        assert app.theme_name == "daylight"
+        assert app.view_state == "idle"
+
+        app._set_view("listening")
+        app.root.update()
+        assert app.view_state == "listening"
+
+        app._set_view("acting")
+        app.root.update()
+        assert app.view_state == "acting"
+
+        app._set_view("safety")
+        app.root.update()
+        assert app.view_state == "safety"
+
+        app._set_view("mini")
+        app.root.update()
+        assert app.view_state == "mini"
+
+        app._toggle_theme("twilight")
+        app.root.update()
+        assert app.theme_name == "twilight"
+
+        app._switch_backend("claude")
+        assert app.config.backend == "claude"
+        app._switch_backend("gemini")
+        assert app.config.backend == "gemini"
+    finally:
+        app._quit()
+
+
+

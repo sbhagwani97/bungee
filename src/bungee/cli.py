@@ -223,6 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--language", default="en", help="Spoken language ISO code, or 'auto'")
     p.add_argument("--hotkey", choices=["ctrl+space", "right_alt"], default="ctrl+space", help="Push-to-talk hotkey")
     p.add_argument("--dry-run", action="store_true", help="Plan and print actions without clicking or typing")
+    p.add_argument("--theme", choices=["daylight", "twilight"], default="daylight", help="Overlay UI theme (for `bungee ui`)")
     p.add_argument("--no-confirm", action="store_true", help="Disable safety confirmation prompts (not recommended)")
     p.add_argument("--speak", action="store_true", help="Speak replies aloud via Windows TTS")
     p.add_argument("--max-steps", type=int, default=5, help="Max observe->plan->act turns per request")
@@ -256,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ui":
         from .ui import launch_ui
 
-        return launch_ui(config)
+        return launch_ui(config, theme=args.theme)
 
     if args.command == "doctor":
         return cmd_doctor(config)

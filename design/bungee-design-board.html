@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BUNGEE — Design System & Interactive Prototype Board</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .figma-grid {
+      background-image: radial-gradient(color-mix(in srgb, var(--foreground) 14%, transparent) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    @keyframes wavePulse {
+      0%, 100% { transform: scaleY(0.28); }
+      50% { transform: scaleY(1); }
+    }
+    .wave-bar {
+      transform-origin: center;
+      animation: wavePulse 0.9s ease-in-out infinite;
+    }
+    .wave-paused {
+      animation: none !important;
+      transform: scaleY(0.25);
+    }
+    @keyframes dotBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .blink-dot {
+      animation: dotBlink 1.1s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <!-- Figma-style Top Toolbar -->
+  <header class="sticky top-0 z-30 bg-[var(--card)] border-b border-[var(--border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs" style="background: linear-gradient(135deg, #00E5FF, #FF5A36); color: #0B0F17;">B</div>
+      <div class="min-w-0">
+        <div class="text-sm font-semibold truncate">BUNGEE / UI Design Board &amp; Prototype</div>
+        <div class="text-xs text-[var(--muted-foreground)]">Windows Floating HUD · Color Tokens · Interactive States</div>
+      </div>
+    </div>
+
+    <!-- Theme Preset Switcher -->
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <span class="text-[var(--muted-foreground)]">Theme:</span>
+      <button data-preset="obsidian" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)] font-medium transition">Obsidian Electric</button>
+      <button data-preset="midnight" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)] font-medium transition">Midnight Violet</button>
+      <button data-preset="stealth" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)] font-medium transition">Stealth Graphite</button>
+    </div>
+  </header>
+
+  <!-- Main Canvas -->
+  <main class="figma-grid p-4 md:p-6 space-y-8 max-w-7xl mx-auto">
+
+    <!-- FRAME 1: COLOR SYSTEM & TOKENS -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-mono px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">01</span>
+          <h2 class="text-sm font-semibold">Color System &amp; Semantic Tokens</h2>
+        </div>
+        <span id="copyToast" class="text-xs font-mono text-[var(--success)] opacity-0 transition-opacity">Copied hex!</span>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+        <div id="swatchGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3"></div>
+        <div class="pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--muted-foreground)]">
+          <span>Click any swatch to copy its hex value.</span>
+          <span class="font-mono">Font: Segoe UI (UI) · Consolas (Log / Shortcuts) · Radius: 12px / 8px / 999px</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- FRAME 2: INTERACTIVE PROTOTYPE PLAYGROUND -->
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-mono px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">02</span>
+          <h2 class="text-sm font-semibold">Interactive Floating HUD Prototype</h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <span class="text-[var(--muted-foreground)] mr-1">Simulate state:</span>
+          <button data-sim="idle" class="sim-btn px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">Idle</button>
+          <button data-sim="listening" class="sim-btn px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">Listening</button>
+          <button data-sim="planning" class="sim-btn px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">Planning</button>
+          <button data-sim="acting" class="sim-btn px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">Acting</button>
+          <button data-sim="safety" class="sim-btn px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)]">Safety Modal</button>
+        </div>
+      </div>
+
+      <!-- Simulated Windows Desktop Backdrop -->
+      <div class="relative rounded-2xl border border-[var(--border)] overflow-hidden p-5 md:p-8 min-h-[430px] flex flex-col lg:flex-row items-center justify-between gap-6"
+           id="desktopStage"
+           style="background: radial-gradient(circle at 18% 20%, rgba(0,229,255,0.12), transparent 45%), radial-gradient(circle at 82% 78%, rgba(255,90,54,0.12), transparent 45%), #070A10;">
+
+        <!-- Left: Fake App Window with Cursor Companion Preview -->
+        <div class="w-full lg:w-1/2 rounded-xl border p-4 space-y-3 relative" style="background: rgba(19,26,38,0.72); border-color: rgba(36,48,71,0.9);">
+          <div class="flex items-center justify-between border-b pb-2.5" style="border-color: rgba(36,48,71,0.8);">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full" style="background:#FF5A36;"></span>
+              <span class="w-2.5 h-2.5 rounded-full" style="background:#F59E0B;"></span>
+              <span class="w-2.5 h-2.5 rounded-full" style="background:#22C55E;"></span>
+              <span class="text-xs font-mono ml-2" style="color:#94A3B8;">Google Chrome — New Tab</span>
+            </div>
+            <span class="text-xs font-mono px-2 py-0.5 rounded" style="background:#1A2333; color:#00E5FF;">UIA #1..#23</span>
+          </div>
+
+          <div class="space-y-2.5 py-2">
+            <div class="rounded-lg px-3 py-2 flex items-center justify-between border" style="background:#0B0F17; border-color:#243047;">
+              <span class="text-xs" style="color:#94A3B8;">Search Google or type a URL</span>
+              <span class="text-xs font-mono px-1.5 py-0.5 rounded" style="background:rgba(0,229,255,0.15); color:#00E5FF;">#4</span>
+            </div>
+            <div class="flex gap-2">
+              <div id="targetBtn" class="rounded-lg px-3 py-1.5 text-xs font-medium border flex items-center gap-2 transition-all" style="background:#1A2333; border-color:#243047; color:#F1F5F9;">
+                <span>Compose Mail</span>
+                <span class="font-mono text-xs px-1 rounded" style="background:rgba(0,229,255,0.15); color:#00E5FF;">#9</span>
+              </div>
+              <div id="dangerBtn" class="rounded-lg px-3 py-1.5 text-xs font-medium border flex items-center gap-2 transition-all" style="background:#1A2333; border-color:#243047; color:#F1F5F9;">
+                <span>Send Now</span>
+                <span class="font-mono text-xs px-1 rounded" style="background:rgba(255,90,54,0.18); color:#FF5A36;">#12</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Simulated On-Screen Target Reticle (shown in Acting state) -->
+          <div id="actingBadge" class="hidden rounded-lg px-3 py-2 text-xs flex items-center justify-between border" style="background: rgba(0,229,255,0.12); border-color: #00E5FF; color: #F1F5F9;">
+            <span>Clicking <b>#4 "Search"</b> → typing <code>"lo-fi beats"</code></span>
+            <span class="font-mono" style="color:#00E5FF;">42 ms</span>
+          </div>
+
+          <!-- Simulated Safety Confirmation Modal (shown in Safety state) -->
+          <div id="safetyOverlay" class="hidden rounded-xl p-3.5 border space-y-2.5 shadow-xl" style="background:#131A26; border-color:#FF5A36;">
+            <div class="flex items-center gap-2 text-xs font-semibold" style="color:#FF5A36;">
+              <span>⚠</span>
+              <span>BUNGEE Safety Gate</span>
+            </div>
+            <p class="text-xs" style="color:#F1F5F9;">
+              Clicking potentially external action <b>#12 "Send Now"</b>.<br />
+              <span class="font-mono" style="color:#94A3B8;">Action: click #12</span>
+            </p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button id="denyBtn" class="px-3 py-1 rounded-md text-xs font-medium border" style="background:#1A2333; border-color:#243047; color:#F1F5F9;">Cancel</button>
+              <button id="allowBtn" class="px-3 py-1 rounded-md text-xs font-semibold" style="background:#FF5A36; color:#FFFFFF;">Allow Action</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Interactive BUNGEE Floating HUD Card -->
+        <div class="w-full max-w-[360px] mx-auto lg:mx-0">
+          <div id="hudCard" class="rounded-2xl border shadow-2xl overflow-hidden transition-all" style="background:#0B0F17; border-color:#243047;">
+            <!-- Header -->
+            <div class="px-4 py-3 flex items-center justify-between border-b" style="border-color: rgba(36,48,71,0.6);">
+              <div class="flex items-center gap-2.5">
+                <div id="hudLogo" class="w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold" style="background: linear-gradient(135deg, #00E5FF, #FF5A36); color:#0B0F17;">B</div>
+                <span class="text-sm font-bold tracking-wide" style="color:#F1F5F9;">BUNGEE</span>
+                <span id="hudStatusPill" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full" style="background:#131A26; color:#22C55E;">
+                  <span id="hudStatusDot" class="w-1.5 h-1.5 rounded-full" style="background:#22C55E;"></span>
+                  <span id="hudStatusText">Ready</span>
+                </span>
+              </div>
+              <div class="flex items-center gap-1">
+                <button id="collapseHudBtn" title="Collapse to mini pill" class="w-6 h-6 rounded hover:opacity-80 text-xs font-bold" style="color:#94A3B8; background:#131A26;">−</button>
+              </div>
+            </div>
+
+            <!-- Collapsible HUD Body -->
+            <div id="hudBody" class="p-3.5 space-y-3">
+              <!-- Row 1: Gemini / Claude Switcher + Live/Dry-Run + Voice -->
+              <div class="flex items-center justify-between gap-2">
+                <div class="inline-flex p-0.5 rounded-lg border" style="background:#131A26; border-color:#243047;">
+                  <button id="protoGeminiBtn" class="px-3 py-1 rounded-md text-xs font-semibold transition">Gemini</button>
+                  <button id="protoClaudeBtn" class="px-3 py-1 rounded-md text-xs font-semibold transition">Claude</button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button id="protoSpeakBtn" class="px-2 py-1 rounded-md text-xs font-medium transition" style="background:#131A26; color:#94A3B8;">TTS Off</button>
+                  <button id="protoModeBtn" class="px-2.5 py-1 rounded-md text-xs font-bold transition" style="background:#22C55E; color:#0B0F17;">LIVE</button>
+                </div>
+              </div>
+
+              <!-- Live Voice Waveform Strip -->
+              <div id="waveStrip" class="rounded-xl px-3 py-2 flex items-center justify-between border" style="background:#131A26; border-color:#243047;">
+                <span id="waveHint" class="text-xs" style="color:#94A3B8;">Hold Ctrl+Space or Talk</span>
+                <div class="flex items-center gap-1 h-5" id="waveBars">
+                  <span class="w-1 h-4 rounded-full wave-bar wave-paused" style="background:#00E5FF; animation-delay:0s;"></span>
+                  <span class="w-1 h-5 rounded-full wave-bar wave-paused" style="background:#00E5FF; animation-delay:0.12s;"></span>
+                  <span class="w-1 h-3 rounded-full wave-bar wave-paused" style="background:#00E5FF; animation-delay:0.24s;"></span>
+                  <span class="w-1 h-5 rounded-full wave-bar wave-paused" style="background:#FF5A36; animation-delay:0.36s;"></span>
+                  <span class="w-1 h-4 rounded-full wave-bar wave-paused" style="background:#FF5A36; animation-delay:0.48s;"></span>
+                  <span class="w-1 h-3 rounded-full wave-bar wave-paused" style="background:#00E5FF; animation-delay:0.6s;"></span>
+                </div>
+              </div>
+
+              <!-- Primary Action Row: Hold to Talk + Stop -->
+              <div class="flex items-center gap-2">
+                <button id="protoTalkBtn" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition active:scale-[0.98]" style="background:#00E5FF; color:#0B0F17;">
+                  Hold to Talk (Ctrl+Space)
+                </button>
+                <button id="protoStopBtn" class="py-2.5 px-3.5 rounded-xl text-xs font-bold transition active:scale-[0.98]" style="background:#FF5A36; color:#FFFFFF;">
+                  Stop
+                </button>
+              </div>
+
+              <!-- Quick Text Input -->
+              <div class="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 border" style="background:#131A26; border-color:#243047;">
+                <input id="protoInput" type="text" placeholder="Type a command or /gemini, /claude..." class="w-full bg-transparent text-xs focus:outline-none" style="color:#F1F5F9;" />
+                <button id="protoSendBtn" class="px-2.5 py-1 rounded-lg text-xs font-semibold" style="background:#1A2333; color:#00E5FF;">Run</button>
+              </div>
+
+              <!-- Activity Feed -->
+              <div id="protoLog" class="rounded-xl p-2.5 font-mono text-xs space-y-1 border" style="background:#131A26; border-color:#243047; color:#94A3B8; min-height:84px;">
+                <div>[23:34:10] BUNGEE ready (gemini).</div>
+                <div>[23:34:14] Heard (410ms): "scroll down"</div>
+                <div style="color:#22C55E;">[23:34:14] &gt; scroll down 5 (instant · 18ms)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FRAME 3: COMPONENT ARTBOARDS (ALL STATES AT A GLANCE) -->
+    <section class="space-y-3">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-mono px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">03</span>
+        <h2 class="text-sm font-semibold">Component Artboards (All Key States)</h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Artboard A: Mini Floating Pill -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="text-xs font-mono text-[var(--muted-foreground)]">State A · Collapsed Mini Pill</div>
+          <div class="rounded-xl p-4 flex items-center justify-center" style="background:#070A10;">
+            <div class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full border shadow-lg" style="background:#0B0F17; border-color:#243047;">
+              <span class="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold" style="background:linear-gradient(135deg,#00E5FF,#FF5A36); color:#0B0F17;">B</span>
+              <span class="text-xs font-semibold" style="color:#F1F5F9;">Gemini</span>
+              <span class="w-2 h-2 rounded-full" style="background:#22C55E;"></span>
+              <span class="text-xs font-mono px-1.5 py-0.5 rounded" style="background:#131A26; color:#94A3B8;">Ctrl+Space</span>
+            </div>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Stays tucked in the corner when minimized; expands on click or when listening.</p>
+        </div>
+
+        <!-- Artboard B: Listening State -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="text-xs font-mono text-[var(--muted-foreground)]">State B · Active Voice Capture</div>
+          <div class="rounded-xl p-4 flex items-center justify-center" style="background:#070A10;">
+            <div class="w-full max-w-[260px] rounded-xl px-3.5 py-2.5 border flex items-center justify-between" style="background:#0B0F17; border-color:#FF5A36;">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full blink-dot" style="background:#FF5A36;"></span>
+                <span class="text-xs font-semibold" style="color:#F1F5F9;">Listening...</span>
+              </div>
+              <div class="flex items-center gap-1 h-4">
+                <span class="w-1 h-3 rounded-full wave-bar" style="background:#00E5FF; animation-delay:0s;"></span>
+                <span class="w-1 h-4 rounded-full wave-bar" style="background:#FF5A36; animation-delay:0.15s;"></span>
+                <span class="w-1 h-2.5 rounded-full wave-bar" style="background:#00E5FF; animation-delay:0.3s;"></span>
+                <span class="w-1 h-4 rounded-full wave-bar" style="background:#FF5A36; animation-delay:0.45s;"></span>
+              </div>
+            </div>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Coral border glow + live audio bars while `Ctrl+Space` is held; transcribed locally via Whisper.</p>
+        </div>
+
+        <!-- Artboard C: Backend Switcher & Safety -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="text-xs font-mono text-[var(--muted-foreground)]">State C · Dual-Subscription Pill</div>
+          <div class="rounded-xl p-4 flex flex-col items-center gap-2.5" style="background:#070A10;">
+            <div class="inline-flex p-1 rounded-lg border" style="background:#131A26; border-color:#243047;">
+              <span class="px-3 py-1 rounded-md text-xs font-bold" style="background:#00E5FF; color:#0B0F17;">Gemini</span>
+              <span class="px-3 py-1 rounded-md text-xs font-semibold" style="color:#94A3B8;">Claude</span>
+            </div>
+            <div class="inline-flex p-1 rounded-lg border" style="background:#131A26; border-color:#243047;">
+              <span class="px-3 py-1 rounded-md text-xs font-semibold" style="color:#94A3B8;">Gemini</span>
+              <span class="px-3 py-1 rounded-md text-xs font-bold" style="background:#FF5A36; color:#FFFFFF;">Claude</span>
+            </div>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Distinct accent colors (Cyan = Gemini, Coral = Claude) so you always know which subscription is active.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const PRESETS = {
+      obsidian: {
+        name: "Obsidian Electric",
+        bg: "#0B0F17",
+        card: "#131A26",
+        elevated: "#1A2333",
+        border: "#243047",
+        text: "#F1F5F9",
+        muted: "#94A3B8",
+        gemini: "#00E5FF",
+        claude: "#FF5A36",
+        live: "#22C55E",
+        dry: "#F59E0B",
+      },
+      midnight: {
+        name: "Midnight Violet",
+        bg: "#0D0B1A",
+        card: "#17142B",
+        elevated: "#221D3D",
+        border: "#322B59",
+        text: "#F5F3FF",
+        muted: "#A5A1C2",
+        gemini: "#38BDF8",
+        claude: "#A855F7",
+        live: "#10B981",
+        dry: "#FBBF24",
+      },
+      stealth: {
+        name: "Stealth Graphite",
+        bg: "#0C0D0F",
+        card: "#16181D",
+        elevated: "#20232A",
+        border: "#2D313B",
+        text: "#F8FAFC",
+        muted: "#9CA3AF",
+        gemini: "#2DD4BF",
+        claude: "#FB7185",
+        live: "#4ADE80",
+        dry: "#FACC15",
+      },
+    };
+
+    const state = {
+      preset: "obsidian",
+      backend: "gemini",
+      dryRun: false,
+      speak: false,
+      collapsed: false,
+      sim: "idle",
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function renderSwatches() {
+      const p = PRESETS[state.preset];
+      const tokens = [
+        { label: "Canvas / HUD", token: "--bg", hex: p.bg },
+        { label: "Surface Card", token: "--card", hex: p.card },
+        { label: "Elevated", token: "--card-alt", hex: p.elevated },
+        { label: "Border", token: "--border", hex: p.border },
+        { label: "Primary Text", token: "--text", hex: p.text },
+        { label: "Muted Text", token: "--muted", hex: p.muted },
+        { label: "Gemini / Accent", token: "--gemini", hex: p.gemini },
+        { label: "Claude / Stop", token: "--claude", hex: p.claude },
+        { label: "Live / Ready", token: "--live", hex: p.live },
+        { label: "Dry-Run / Warn", token: "--dry", hex: p.dry },
+      ];
+
+      const grid = $("swatchGrid");
+      grid.innerHTML = "";
+      tokens.forEach((t) => {
+        const btn = document.createElement("button");
+        btn.className = "text-left rounded-lg border border-[var(--border)] overflow-hidden bg-[var(--background)] hover:scale-[1.01] transition";
+        btn.innerHTML = `
+          <div class="h-12 w-full border-b border-[var(--border)]" style="background:${t.hex};"></div>
+          <div class="p-2">
+            <div class="text-xs font-semibold truncate">${t.label}</div>
+            <div class="text-xs font-mono text-[var(--muted-foreground)]">${t.hex}</div>
+          </div>
+        `;
+        btn.onclick = () => {
+          navigator.clipboard?.writeText(t.hex);
+          const toast = $("copyToast");
+          toast.textContent = `Copied ${t.hex}`;
+          toast.style.opacity = "1";
+          setTimeout(() => (toast.style.opacity = "0"), 1200);
+        };
+        grid.appendChild(btn);
+      });
+    }
+
+    function applyTheme() {
+      const p = PRESETS[state.preset];
+      const hud = $("hudCard");
+      hud.style.background = p.bg;
+      hud.style.borderColor = state.sim === "listening" ? p.claude : p.border;
+      $("hudLogo").style.background = `linear-gradient(135deg, ${p.gemini}, ${p.claude})`;
+      $("waveStrip").style.background = p.card;
+      $("waveStrip").style.borderColor = p.border;
+      $("protoLog").style.background = p.card;
+      $("protoLog").style.borderColor = p.border;
+      $("protoSendBtn").style.background = p.elevated;
+      $("protoSendBtn").style.color = p.gemini;
+
+      // Backend pills
+      const isGem = state.backend === "gemini";
+      $("protoGeminiBtn").style.background = isGem ? p.gemini : "transparent";
+      $("protoGeminiBtn").style.color = isGem ? "#0B0F17" : p.muted;
+      $("protoClaudeBtn").style.background = !isGem ? p.claude : "transparent";
+      $("protoClaudeBtn").style.color = !isGem ? "#FFFFFF" : p.muted;
+
+      // Mode & TTS
+      $("protoModeBtn").textContent = state.dryRun ? "DRY-RUN" : "LIVE";
+      $("protoModeBtn").style.background = state.dryRun ? p.dry : p.live;
+      $("protoModeBtn").style.color = "#0B0F17";
+
+      $("protoSpeakBtn").textContent = state.speak ? "TTS On" : "TTS Off";
+      $("protoSpeakBtn").style.background = state.speak ? p.elevated : p.card;
+      $("protoSpeakBtn").style.color = state.speak ? p.gemini : p.muted;
+
+      // Talk button
+      if (state.sim === "listening") {
+        $("protoTalkBtn").style.background = p.claude;
+        $("protoTalkBtn").style.color = "#FFFFFF";
+        $("protoTalkBtn").textContent = "Listening... (release to send)";
+      } else {
+        $("protoTalkBtn").style.background = p.gemini;
+        $("protoTalkBtn").style.color = "#0B0F17";
+        $("protoTalkBtn").textContent = "Hold to Talk (Ctrl+Space)";
+      }
+      $("protoStopBtn").style.background = p.claude;
+
+      // Preset buttons highlight
+      document.querySelectorAll(".preset-btn").forEach((b) => {
+        const active = b.dataset.preset === state.preset;
+        b.style.background = active ? "var(--primary)" : "transparent";
+        b.style.color = active ? "var(--primary-foreground)" : "var(--foreground)";
+      });
+
+      renderSwatches();
+    }
+
+    function appendProtoLog(msg, color) {
+      const log = $("protoLog");
+      const now = new Date().toTimeString().slice(0, 8);
+      const row = document.createElement("div");
+      if (color) row.style.color = color;
+      row.textContent = `[${now}] ${msg}`;
+      log.appendChild(row);
+      while (log.children.length > 5) log.removeChild(log.firstChild);
+    }
+
+    function setSimState(sim) {
+      state.sim = sim;
+      const p = PRESETS[state.preset];
+      const bars = document.querySelectorAll("#waveBars .wave-bar");
+      $("actingBadge").classList.add("hidden");
+      $("safetyOverlay").classList.add("hidden");
+      $("hudStatusDot").classList.remove("blink-dot");
+
+      if (sim === "idle") {
+        $("hudStatusText").textContent = "Ready";
+        $("hudStatusPill").style.color = p.live;
+        $("hudStatusDot").style.background = p.live;
+        $("waveHint").textContent = "Hold Ctrl+Space or Talk";
+        bars.forEach((b) => b.classList.add("wave-paused"));
+      } else if (sim === "listening") {
+        $("hudStatusText").textContent = "Listening...";
+        $("hudStatusPill").style.color = p.claude;
+        $("hudStatusDot").style.background = p.claude;
+        $("hudStatusDot").classList.add("blink-dot");
+        $("waveHint").textContent = "Capturing mic (local Whisper)...";
+        bars.forEach((b) => b.classList.remove("wave-paused"));
+      } else if (sim === "planning") {
+        $("hudStatusText").textContent = `Planning (${state.backend})`;
+        $("hudStatusPill").style.color = p.gemini;
+        $("hudStatusDot").style.background = p.gemini;
+        $("hudStatusDot").classList.add("blink-dot");
+        $("waveHint").textContent = `Sending screen + UI tree to ${state.backend}...`;
+        bars.forEach((b) => b.classList.add("wave-paused"));
+        appendProtoLog(`Planning via ${state.backend}...`, p.gemini);
+      } else if (sim === "acting") {
+        $("hudStatusText").textContent = "Acting...";
+        $("hudStatusPill").style.color = p.gemini;
+        $("hudStatusDot").style.background = p.gemini;
+        $("waveHint").textContent = "Executing verified desktop step";
+        bars.forEach((b) => b.classList.add("wave-paused"));
+        $("actingBadge").classList.remove("hidden");
+        appendProtoLog(`> type #4 "lo-fi beats" -> Typed`, p.live);
+      } else if (sim === "safety") {
+        $("hudStatusText").textContent = "Confirm?";
+        $("hudStatusPill").style.color = p.dry;
+        $("hudStatusDot").style.background = p.dry;
+        $("waveHint").textContent = "Waiting for safety confirmation";
+        bars.forEach((b) => b.classList.add("wave-paused"));
+        $("safetyOverlay").classList.remove("hidden");
+        appendProtoLog(`Safety gate paused: click #12 ("Send Now")`, p.dry);
+      }
+
+      document.querySelectorAll(".sim-btn").forEach((b) => {
+        const active = b.dataset.sim === sim;
+        b.style.borderColor = active ? "var(--primary)" : "var(--border)";
+        b.style.fontWeight = active ? "600" : "400";
+      });
+      applyTheme();
+    }
+
+    // Wire events
+    document.querySelectorAll(".preset-btn").forEach((b) => {
+      b.onclick = () => {
+        state.preset = b.dataset.preset;
+        setSimState(state.sim);
+      };
+    });
+    document.querySelectorAll(".sim-btn").forEach((b) => {
+      b.onclick = () => setSimState(b.dataset.sim);
+    });
+
+    $("protoGeminiBtn").onclick = () => {
+      state.backend = "gemini";
+      appendProtoLog("Switched backend -> gemini", PRESETS[state.preset].gemini);
+      applyTheme();
+    };
+    $("protoClaudeBtn").onclick = () => {
+      state.backend = "claude";
+      appendProtoLog("Switched backend -> claude (sonnet)", PRESETS[state.preset].claude);
+      applyTheme();
+    };
+    $("protoModeBtn").onclick = () => {
+      state.dryRun = !state.dryRun;
+      appendProtoLog(state.dryRun ? "Mode -> DRY-RUN" : "Mode -> LIVE");
+      applyTheme();
+    };
+    $("protoSpeakBtn").onclick = () => {
+      state.speak = !state.speak;
+      applyTheme();
+    };
+    $("collapseHudBtn").onclick = () => {
+      state.collapsed = !state.collapsed;
+      $("hudBody").classList.toggle("hidden", state.collapsed);
+      $("collapseHudBtn").textContent = state.collapsed ? "+" : "−";
+    };
+
+    const talkBtn = $("protoTalkBtn");
+    talkBtn.onmousedown = () => setSimState("listening");
+    talkBtn.onmouseup = () => {
+      if (state.sim === "listening") {
+        appendProtoLog('Heard (480ms): "search lo-fi beats"');
+        setSimState("planning");
+        setTimeout(() => setSimState("acting"), 750);
+      }
+    };
+    $("protoStopBtn").onclick = () => {
+      appendProtoLog("Emergency stop (Esc x2)", PRESETS[state.preset].claude);
+      setSimState("idle");
+    };
+    $("denyBtn").onclick = () => {
+      appendProtoLog("Blocked by safety gate", PRESETS[state.preset].claude);
+      setSimState("idle");
+    };
+    $("allowBtn").onclick = () => {
+      appendProtoLog("> click #12 -> Executed", PRESETS[state.preset].live);
+      setSimState("idle");
+    };
+
+    function handleInput() {
+      const val = $("protoInput").value.trim();
+      if (!val) return;
+      $("protoInput").value = "";
+      const low = val.toLowerCase();
+      if (low === "/gemini" || low === "switch to gemini") {
+        $("protoGeminiBtn").click();
+      } else if (low === "/claude" || low === "switch to claude") {
+        $("protoClaudeBtn").click();
+      } else {
+        appendProtoLog(`You: ${val}`);
+        setSimState("planning");
+        setTimeout(() => setSimState("acting"), 700);
+      }
+    }
+    $("protoSendBtn").onclick = handleInput;
+    $("protoInput").onkeydown = (e) => {
+      if (e.key === "Enter") handleInput();
+    };
+
+    setSimState("idle");
+  </script>
+</body>
+</html>

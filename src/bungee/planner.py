@@ -180,8 +180,14 @@ _DEFAULT_CLAUDE_MODELS = [
 
 _DEFAULT_OPENAI_MODELS = [
     "default",
+    "gpt-6.1-terra",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra",
+    "gpt-6-luna",
     "gpt-5.4",
     "gpt-5.3-codex",
+    "gpt-5.2-codex",
+    "gpt-5-codex",
     "o4-mini",
 ]
 
@@ -221,13 +227,44 @@ def list_ollama_models(config: Config) -> list[str]:
         return []
 
 
+def list_openai_models(config: Config) -> list[str]:
+    """Return latest OpenAI models, live-fetching from /v1/models when OPENAI_API_KEY is set."""
+    api_key = resolve_openai_api_key(config)
+    if not api_key:
+        return list(_DEFAULT_OPENAI_MODELS)
+    try:
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        skip_tokens = ("whisper", "tts", "dall-e", "image", "embed", "moderation", "audio", "transcribe", "realtime", "babbage", "davinci")
+        live = [
+            str(m.get("id", "")).strip()
+            for m in data.get("data", [])
+            if m.get("id")
+            and str(m.get("id", "")).lower().startswith(("gpt-", "o1", "o3", "o4", "chatgpt-"))
+            and not any(t in str(m.get("id", "")).lower() for t in skip_tokens)
+        ]
+        if not live:
+            return list(_DEFAULT_OPENAI_MODELS)
+        ordered = ["default"] + [m for m in _DEFAULT_OPENAI_MODELS if m != "default" and m in live]
+        for m in sorted(live, reverse=True):
+            if m not in ordered:
+                ordered.append(m)
+        return ordered
+    except Exception:
+        return list(_DEFAULT_OPENAI_MODELS)
+
+
 def list_available_models(backend: str, config: Config) -> list[str]:
     """Return latest usable vision/planning models for the chosen backend."""
     b = backend.lower()
     if b == "claude":
         return list(_DEFAULT_CLAUDE_MODELS)
     if b in ("openai", "codex", "chatgpt"):
-        return list(_DEFAULT_OPENAI_MODELS)
+        return list_openai_models(config)
     if b == "ollama":
         return list_ollama_models(config)
     if b != "gemini":
@@ -509,7 +546,7 @@ def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[st
 def _call_openai_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
     """Call OpenAI Chat Completions API directly with screenshot + UI tree."""
     raw_model = config.active_model()
-    model = "gpt-4.1-mini" if not raw_model or raw_model == "default" else raw_model
+    model = "gpt-6.1-terra" if not raw_model or raw_model == "default" else raw_model
     prompt = _build_user_prompt(user_request, screen, history)
     body = {
         "model": model,

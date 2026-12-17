@@ -78,79 +78,41 @@ def test_live_backend_switching(monkeypatch):
     assert try_handle_meta_command("open chrome", cfg) is False
 
 
-def test_refract_ui_states_and_themes(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: f"C:\\bin\\{name}")
-    from bungee.ui import BungeeOverlayApp
-
-    app = BungeeOverlayApp(Config(backend="gemini", dry_run=True), theme="daylight")
-    try:
-        app.root.update()
-        assert app._logo_img is not None
-        assert app.theme_name == "daylight"
-        assert app.view_state == "idle"
-
-        app._set_view("listening")
-        app.root.update()
-        assert app.view_state == "listening"
-
-        app._set_view("acting")
-        app.root.update()
-        assert app.view_state == "acting"
-
-        app._set_view("safety")
-        app.root.update()
-        assert app.view_state == "safety"
-
-        app._set_view("mini")
-        app.root.update()
-        assert app.view_state == "mini"
-
-        app._toggle_theme("twilight")
-        app.root.update()
-        assert app.theme_name == "twilight"
-
-        app._switch_backend("claude")
-        assert app.config.backend == "claude"
-        app._switch_backend("gemini")
-        assert app.config.backend == "gemini"
-    finally:
-        app._quit()
-
-
-def test_onboarding_wizard_steps(monkeypatch, tmp_path):
+def test_refract_ui_states_and_themes(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    from bungee.onboarding import BungeeOnboardingWizard, load_saved_state, needs_onboarding
+    monkeypatch.setattr("shutil.which", lambda name: f"C:\\bin\\{name}")
+    from bungee.ui import BungeeWebApp, _find_dock_html, load_saved_state, needs_onboarding
 
+    assert _find_dock_html().exists()
     assert needs_onboarding() is True
-    cfg = Config(backend="gemini", dry_run=False)
-    wiz = BungeeOnboardingWizard(cfg, theme="daylight")
-    try:
-        wiz.root.update()
-        assert wiz.step == 0
-        wiz._next_step()
-        wiz.root.update()
-        assert wiz.step == 1
-        wiz.gemini_key_var.set("test-gemini-key-123")
-        wiz._set_default_backend("claude")
-        assert cfg.backend == "claude"
-        wiz._next_step()
-        wiz.root.update()
-        assert wiz.step == 2
-        wiz._next_step()
-    finally:
-        try:
-            wiz.root.destroy()
-        except Exception:
-            pass
 
-    assert wiz.completed is True
+    app = BungeeWebApp(Config(backend="gemini", dry_run=True), theme="daylight")
+    assert app.theme_name == "daylight"
+    assert app.view_state == "wizard"
+
+    app.finish_wizard("gemini", "test-gemini-key-456", True)
+    assert app.view_state == "idle"
     assert needs_onboarding() is False
-    saved = load_saved_state()
-    assert saved["onboarding_done"] is True
-    assert saved["backend"] == "claude"
-    assert saved["gemini_api_key"] == "test-gemini-key-123"
+    assert load_saved_state()["gemini_api_key"] == "test-gemini-key-456"
+
     from bungee.planner import resolve_gemini_api_key
-    assert resolve_gemini_api_key(Config()) == "test-gemini-key-123"
+    assert resolve_gemini_api_key(Config()) == "test-gemini-key-456"
+
+    app.set_view("listening")
+    assert app.view_state == "listening"
+    app.set_view("acting")
+    assert app.view_state == "acting"
+    app.set_view("mini")
+    assert app.view_state == "mini"
+
+    app.toggle_theme("twilight")
+    assert app.theme_name == "twilight"
+
+    app.switch_backend("claude")
+    assert app.config.backend == "claude"
+    app.switch_backend("gemini")
+    assert app.config.backend == "gemini"
+
 
 
 

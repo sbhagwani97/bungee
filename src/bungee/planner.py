@@ -171,7 +171,7 @@ def resolve_gemini_api_key(config: Config) -> str | None:
         if val:
             return val
     try:
-        from .onboarding import load_saved_state
+        from .ui import load_saved_state
 
         saved = str(load_saved_state().get("gemini_api_key", "")).strip()
         if saved:

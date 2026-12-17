@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>bungee</title>
+  <style>
+    :root {
+      --surface: #F8FAFC;
+      --border: #CFDCE8;
+      --divider: #DCE6F0;
+      --ink: #0F2942;
+      --muted: #4E657A;
+      --well: #EEF3F8;
+      --log-bg: #F1F5F9;
+      --log-ink: #334E68;
+      --brand-bg: #0F2942;
+      --gem-bg: #E2F2F6;
+      --gem-ink: #0B5D73;
+      --gem-accent: #0E7490;
+      --cla-bg: #F0E8F5;
+      --cla-ink: #6D4C7D;
+      --cla-accent: #6D4C7D;
+      --live-bg: #DCFCE7;
+      --live-ink: #15803D;
+      --dry-bg: #FEF3C7;
+      --dry-ink: #B45309;
+      --stop-bg: #FDECEC;
+      --stop-ink: #C83E37;
+      --safety-bg: #FFFBEB;
+      --safety-border: #F59E0B;
+      --allow-bg: #0F2942;
+      --allow-fg: #FFFFFF;
+      --shadow: 0 12px 30px -10px rgba(15, 41, 66, 0.22);
+    }
+
+    html.twilight {
+      --surface: #121E30;
+      --border: #253B56;
+      --divider: #233852;
+      --ink: #F1F5F9;
+      --muted: #94B0C9;
+      --well: #192B44;
+      --log-bg: #0D1726;
+      --log-ink: #CBD8E6;
+      --brand-bg: #0E7490;
+      --gem-bg: #123C4D;
+      --gem-ink: #67E8F9;
+      --gem-accent: #0E7490;
+      --cla-bg: #312345;
+      --cla-ink: #D8B4FE;
+      --cla-accent: #7E57C2;
+      --live-bg: #123828;
+      --live-ink: #86EFAC;
+      --dry-bg: #3D2B12;
+      --dry-ink: #FCD34D;
+      --stop-bg: #3B181C;
+      --stop-ink: #FCA5A5;
+      --safety-bg: #2B2111;
+      --safety-border: #D97706;
+      --allow-bg: #0E7490;
+      --allow-fg: #FFFFFF;
+      --shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--surface);
+      color: var(--ink);
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    button {
+      font-family: inherit;
+      border: none;
+      background: none;
+      cursor: pointer;
+      color: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+    }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--gem-accent);
+      outline-offset: 2px;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Outer shell */
+    .shell {
+      width: 100%;
+      height: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ---- DOCK BAR ---- */
+    .dock-bar {
+      height: 60px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-shrink: 0;
+    }
+
+    .brand-anchor {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px 4px 2px;
+      border-right: 1px solid var(--divider);
+      cursor: move;
+      flex-shrink: 0;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: var(--brand-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-wordmark {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .mic-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      background: var(--gem-accent);
+      color: #FFFFFF;
+      flex-shrink: 0;
+    }
+    .mic-btn.claude { background: var(--cla-accent); }
+    .mic-btn.listening {
+      background: var(--stop-ink);
+      animation: micPulse 1s ease-in-out infinite;
+    }
+
+    @keyframes micPulse {
+      0%, 100% { transform: scale(0.95); }
+      50% { transform: scale(1.06); }
+    }
+
+    .cmd-input {
+      flex: 1;
+      min-width: 110px;
+      background: transparent;
+      border: none;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13px;
+      padding: 6px 2px;
+      user-select: text;
+    }
+    .cmd-input::placeholder { color: var(--muted); }
+
+    .seg-well {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--well);
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .seg-btn {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .seg-btn.active-gem { background: var(--gem-bg); color: var(--gem-ink); }
+    .seg-btn.active-cla { background: var(--cla-bg); color: var(--cla-ink); }
+
+    .pill-btn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .pill-live { background: var(--live-bg); color: var(--live-ink); }
+    .pill-dry { background: var(--dry-bg); color: var(--dry-ink); }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .icon-btn:hover { background: var(--well); color: var(--ink); }
+
+    /* ---- CONTEXTUAL DRAWER ---- */
+    .drawer {
+      border-top: 1px solid var(--divider);
+      padding: 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mono-hint {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Elastic Bungee Cord Wave */
+    @keyframes cordBounce {
+      0%, 100% { transform: scaleY(0.5); }
+      50% { transform: scaleY(1.35); }
+    }
+    .cord-wave {
+      transform-origin: center;
+      animation: cordBounce 0.78s ease-in-out infinite;
+    }
+
+    .act-log {
+      background: var(--log-bg);
+      color: var(--log-ink);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      overflow-y: auto;
+      flex: 1;
+      user-select: text;
+    }
+
+    .stop-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--stop-bg);
+      color: var(--stop-ink);
+    }
+
+    .hide-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      background: var(--well);
+      color: var(--muted);
+    }
+
+    /* Safety Gate */
+    .safety-card {
+      background: var(--safety-bg);
+      border: 1px solid var(--safety-border);
+      border-radius: 12px;
+      padding: 11px 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .safety-left { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+    .safety-shield {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--dry-bg);
+      color: var(--dry-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .safety-title { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+    .safety-desc { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+    .safety-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .btn-primary {
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--allow-bg);
+      color: var(--allow-fg);
+    }
+    .btn-secondary {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--well);
+      color: var(--muted);
+    }
+
+    /* ---- MINI PILL ---- */
+    .mini-pill {
+      height: 100%;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    /* ---- SETUP WIZARD (3 steps, exact Refract style) ---- */
+    .wizard {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+    .wiz-hdr {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--divider);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: move;
+    }
+    .wiz-body {
+      padding: 18px 20px;
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .wiz-ftr {
+      padding: 12px 20px;
+      border-top: 1px solid var(--divider);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .wiz-h2 { font-size: 17px; font-weight: 700; letter-spacing: -0.015em; }
+    .wiz-sub { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .wiz-row {
+      background: var(--well);
+      border-radius: 12px;
+      padding: 10px 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .wiz-card {
+      background: var(--well);
+      border-radius: 12px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .key-input {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      color: var(--ink);
+      user-select: text;
+    }
+    .check-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--ink);
+      cursor: pointer;
+      margin-top: 4px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .mic-btn.listening, .cord-wave { animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+
+    <!-- ============ 1. MINI TUCKED PILL ============ -->
+    <div id="miniView" class="mini-pill hidden" onclick="setView('idle')">
+      <div class="brand-icon" style="width:24px;height:24px;border-radius:7px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+          <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="12" cy="18.5" r="2.2" fill="#38BDF8"/>
+        </svg>
+      </div>
+      <span class="brand-wordmark" style="font-size:13px;">bungee</span>
+      <span id="miniBadge" class="seg-btn active-gem" style="padding:2px 8px;font-size:11px;">Gemini</span>
+      <span class="mono-hint">Ctrl+Space</span>
+    </div>
+
+    <!-- ============ 2. FULL BRANDED DOCK ============ -->
+    <div id="dockView" class="hidden" style="display:flex;flex-direction:column;height:100%;">
+      <div class="dock-bar">
+        <!-- Brand Anchor (Draggable) -->
+        <div class="brand-anchor pywebview-drag-region" title="Drag Bungee anywhere">
+          <div class="brand-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+              <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+              <circle cx="5" cy="5" r="1.6" fill="#38BDF8"/>
+              <circle cx="19" cy="5" r="1.6" fill="#38BDF8"/>
+              <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <span class="brand-wordmark">bungee</span>
+        </div>
+
+        <!-- Circular Mic Button -->
+        <button id="micBtn" class="mic-btn" title="Hold to talk (Ctrl+Space)"
+                onmousedown="apiCall('ptt_start')" onmouseup="apiCall('ptt_stop')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2"/>
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+
+        <!-- Command Input -->
+        <input id="cmdInput" class="cmd-input" type="text" placeholder="Speak with Ctrl+Space, or type a task..." />
+
+        <!-- Dual Subscription Pill -->
+        <div class="seg-well">
+          <button id="btnGemini" class="seg-btn active-gem" onclick="apiCall('switch_backend', 'gemini')">Gemini</button>
+          <button id="btnClaude" class="seg-btn" onclick="apiCall('switch_backend', 'claude')">Claude</button>
+        </div>
+
+        <!-- Live / Dry-run -->
+        <button id="btnMode" class="pill-btn pill-live" onclick="apiCall('toggle_dry_run')">Live</button>
+
+        <!-- Theme Toggle (Sun / Moon) -->
+        <button id="btnTheme" class="icon-btn" title="Toggle Daylight / Twilight" onclick="apiCall('toggle_theme')">
+          <svg id="iconSun" width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <svg id="iconMoon" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+        </button>
+
+        <!-- Setup Walkthrough -->
+        <button class="icon-btn" title="Setup walkthrough" onclick="apiCall('open_setup')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
+            <path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.8c0 1.5-2.4 2-2.4 3.2m0 3.2h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+
+        <!-- Collapse to Mini Pill -->
+        <button class="icon-btn" title="Tuck into mini pill" onclick="setView('mini')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+
+        <!-- Close -->
+        <button class="icon-btn" title="Close Bungee" onclick="apiCall('quit_app')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Contextual Drawer -->
+      <div id="drawer" class="drawer hidden">
+        <!-- Listening -->
+        <div id="viewListening" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="row-between">
+            <span style="font-size:12.5px;font-weight:600;">Listening with local Whisper...</span>
+            <span class="mono-hint">release Ctrl+Space to run</span>
+          </div>
+          <svg width="100%" height="28" viewBox="0 0 580 28" fill="none">
+            <path id="cordPath" class="cord-wave" d="M 0 14 Q 72 2, 145 14 T 290 14 T 435 14 T 580 14" stroke="#0E7490" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+
+        <!-- Acting + Log -->
+        <div id="viewActing" class="hidden" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div class="row-between">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="actPill" class="seg-btn active-gem" style="padding:2px 9px;">Gemini</span>
+              <span id="actStatus" style="font-size:12.5px;font-weight:600;">Ready</span>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="stop-pill" onclick="apiCall('emergency_stop')">Stop (Esc ×2)</button>
+              <button class="hide-pill" onclick="setView('idle')">Hide</button>
+            </div>
+          </div>
+          <div id="logBox" class="act-log"></div>
+        </div>
+
+        <!-- Safety Gate -->
+        <div id="viewSafety" class="hidden">
+          <div class="safety-card">
+            <div class="safety-left">
+              <div class="safety-shield">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <path d="M12 3 4 7v5c0 5 3.4 9.4 8 10 4.6-.6 8-5 8-10V7l-8-4Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+                  <path d="M12 9v4m0 3h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div style="min-width:0;">
+                <div class="safety-title">Bungee safety check — confirm action</div>
+                <div id="safetyDesc" class="safety-desc"></div>
+              </div>
+            </div>
+            <div class="safety-actions">
+              <button class="btn-secondary" onclick="apiCall('resolve_confirm', false)">Cancel</button>
+              <button class="btn-primary" onclick="apiCall('resolve_confirm', true)">Allow action</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 3. FIRST-RUN SETUP WIZARD ============ -->
+    <div id="wizardView" class="wizard hidden">
+      <div class="wiz-hdr pywebview-drag-region">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="brand-icon" style="width:32px;height:32px;border-radius:10px;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+              <circle cx="5" cy="5" r="1.6" fill="#38BDF8"/>
+              <circle cx="19" cy="5" r="1.6" fill="#38BDF8"/>
+              <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-wordmark" style="font-size:15px;">bungee</div>
+            <div class="mono-hint">First-time setup · Gemini free-tier key or Claude subscription</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="wizBadge" class="mono-hint" style="background:var(--well);padding:4px 9px;border-radius:999px;">Step 1 of 3</span>
+          <button class="icon-btn" title="Close" onclick="apiCall('quit_app')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="wiz-body">
+        <!-- Step 1 -->
+        <div id="wizStep0" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="wiz-h2">Welcome to Bungee</div>
+          <div class="wiz-sub">Talk to your Windows desktop using local offline Whisper and Gemini or Claude.</div>
+          <div class="wiz-row"><span style="font-size:12.5px;font-weight:600;">Microphone</span><span id="hwMic" class="mono-hint">Checking...</span></div>
+          <div class="wiz-row"><span style="font-size:12.5px;font-weight:600;">Screen capture</span><span id="hwScreen" class="mono-hint">Checking...</span></div>
+          <div class="wiz-row"><span style="font-size:12.5px;font-weight:600;">Local voice engine</span><span class="mono-hint">faster-whisper (offline CPU)</span></div>
+        </div>
+
+        <!-- Step 2 -->
+        <div id="wizStep1" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="wiz-h2">Connect Gemini or Claude</div>
+          <div class="wiz-sub">Paste your free-tier Gemini API key (~1s speed) and/or sign in to Claude Code with your subscription. Switch live anytime.</div>
+
+          <div class="wiz-card">
+            <div class="row-between">
+              <span style="font-size:12.5px;font-weight:600;">Gemini (Free-tier API key)</span>
+              <div style="display:flex;gap:6px;">
+                <button class="mono-hint" style="color:var(--gem-accent);font-weight:600;" onclick="apiCall('open_url', 'https://aistudio.google.com/apikey')">Get free key</button>
+                <button id="wizDefGem" class="seg-btn active-gem" onclick="wizSelectBackend('gemini')">Default</button>
+              </div>
+            </div>
+            <input id="wizGemKey" class="key-input" type="password" placeholder="Paste your GEMINI_API_KEY here (saved locally)" />
+          </div>
+
+          <div class="wiz-card">
+            <div class="row-between">
+              <div>
+                <div style="font-size:12.5px;font-weight:600;">Claude Code (Subscription)</div>
+                <div id="wizClaudeStatus" class="mono-hint">Checking CLI...</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button id="wizDefCla" class="seg-btn" onclick="wizSelectBackend('claude')">Set default</button>
+                <button id="wizClaudeSign" class="btn-primary" onclick="apiCall('launch_claude_login')">Sign in</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3 -->
+        <div id="wizStep2" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="wiz-h2">You're ready to fly</div>
+          <div class="wiz-sub">Keep these four controls handy. Re-open setup anytime using the ? icon on the dock.</div>
+          <div class="wiz-row"><span class="mono-hint" style="color:var(--ink);font-weight:600;">Hold Ctrl+Space</span><span class="wiz-sub">Speak a command, release to run</span></div>
+          <div class="wiz-row"><span class="mono-hint" style="color:var(--ink);font-weight:600;">Press Esc twice</span><span class="wiz-sub">Instant emergency stop</span></div>
+          <div class="wiz-row"><span class="mono-hint" style="color:var(--ink);font-weight:600;">"Switch to Gemini / Claude"</span><span class="wiz-sub">Switch models live by voice</span></div>
+          <div class="wiz-row"><span class="mono-hint" style="color:var(--ink);font-weight:600;">Safety Gate</span><span class="wiz-sub">Asks before sends, deletes, payments</span></div>
+          <label class="check-label">
+            <input id="wizDryCheck" type="checkbox" checked />
+            <span>Start in safe Dry-run mode for my first test (plans without clicking)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="wiz-ftr">
+        <button id="wizBack" class="btn-secondary" onclick="wizPrev()">Back</button>
+        <button id="wizNext" class="btn-primary" onclick="wizNext()">Continue</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const ui = { view: "idle", backend: "gemini", dryRun: false, theme: "daylight", wizStep: 0 };
+
+    function apiCall(method, ...args) {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api[method]) {
+        return window.pywebview.api[method](...args);
+      }
+    }
+
+    function setView(view) {
+      ui.view = view;
+      apiCall("set_view", view);
+      render();
+    }
+
+    function applyStateFromPython(s) {
+      if (s.view !== undefined) ui.view = s.view;
+      if (s.backend !== undefined) ui.backend = s.backend;
+      if (s.dryRun !== undefined) ui.dryRun = s.dryRun;
+      if (s.theme !== undefined) ui.theme = s.theme;
+      if (s.statusText !== undefined) document.getElementById("actStatus").textContent = s.statusText;
+      if (s.safetyText !== undefined) document.getElementById("safetyDesc").textContent = s.safetyText;
+      if (s.hwMic !== undefined) document.getElementById("hwMic").textContent = s.hwMic;
+      if (s.hwScreen !== undefined) document.getElementById("hwScreen").textContent = s.hwScreen;
+      if (s.claudeStatus !== undefined) document.getElementById("wizClaudeStatus").textContent = s.claudeStatus;
+      if (s.geminiKey !== undefined && !document.getElementById("wizGemKey").value) {
+        document.getElementById("wizGemKey").value = s.geminiKey;
+      }
+      render();
+    }
+
+    function appendLogFromPython(line) {
+      const box = document.getElementById("logBox");
+      const div = document.createElement("div");
+      div.textContent = line;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function render() {
+      document.documentElement.classList.toggle("twilight", ui.theme === "twilight");
+      document.getElementById("iconSun").classList.toggle("hidden", ui.theme === "twilight");
+      document.getElementById("iconMoon").classList.toggle("hidden", ui.theme !== "twilight");
+
+      const isGem = ui.backend === "gemini";
+      document.getElementById("btnGemini").className = "seg-btn" + (isGem ? " active-gem" : "");
+      document.getElementById("btnClaude").className = "seg-btn" + (!isGem ? " active-cla" : "");
+      document.getElementById("miniBadge").textContent = isGem ? "Gemini" : "Claude";
+      document.getElementById("miniBadge").className = "seg-btn " + (isGem ? "active-gem" : "active-cla");
+      document.getElementById("actPill").textContent = isGem ? "Gemini" : "Claude";
+      document.getElementById("actPill").className = "seg-btn " + (isGem ? "active-gem" : "active-cla");
+
+      const modeBtn = document.getElementById("btnMode");
+      modeBtn.textContent = ui.dryRun ? "Dry-run" : "Live";
+      modeBtn.className = "pill-btn " + (ui.dryRun ? "pill-dry" : "pill-live");
+
+      const mic = document.getElementById("micBtn");
+      mic.className = "mic-btn" + (!isGem ? " claude" : "") + (ui.view === "listening" ? " listening" : "");
+      document.getElementById("cordPath").setAttribute("stroke", isGem ? "#0E7490" : "#6D4C7D");
+
+      document.getElementById("miniView").classList.toggle("hidden", ui.view !== "mini");
+      document.getElementById("wizardView").classList.toggle("hidden", ui.view !== "wizard");
+      document.getElementById("dockView").classList.toggle("hidden", ui.view === "mini" || ui.view === "wizard");
+
+      const drawer = document.getElementById("drawer");
+      const showDrawer = ui.view === "listening" || ui.view === "acting" || ui.view === "safety";
+      drawer.classList.toggle("hidden", !showDrawer);
+      document.getElementById("viewListening").classList.toggle("hidden", ui.view !== "listening");
+      document.getElementById("viewActing").classList.toggle("hidden", ui.view !== "acting");
+      document.getElementById("viewSafety").classList.toggle("hidden", ui.view !== "safety");
+
+      // Wizard steps
+      if (ui.view === "wizard") {
+        document.getElementById("wizBadge").textContent = `Step ${ui.wizStep + 1} of 3`;
+        for (let i = 0; i < 3; i++) {
+          document.getElementById(`wizStep${i}`).classList.toggle("hidden", ui.wizStep !== i);
+        }
+        document.getElementById("wizBack").style.visibility = ui.wizStep === 0 ? "hidden" : "visible";
+        document.getElementById("wizNext").textContent = ui.wizStep === 2 ? "Launch Bungee" : "Continue";
+        document.getElementById("wizDefGem").className = "seg-btn" + (isGem ? " active-gem" : "");
+        document.getElementById("wizDefGem").textContent = isGem ? "Default" : "Set default";
+        document.getElementById("wizDefCla").className = "seg-btn" + (!isGem ? " active-cla" : "");
+        document.getElementById("wizDefCla").textContent = !isGem ? "Default" : "Set default";
+      }
+    }
+
+    function wizSelectBackend(name) {
+      ui.backend = name;
+      render();
+    }
+    function wizPrev() {
+      if (ui.wizStep > 0) { ui.wizStep--; render(); }
+    }
+    function wizNext() {
+      if (ui.wizStep < 2) { ui.wizStep++; render(); return; }
+      const key = document.getElementById("wizGemKey").value.trim();
+      const dry = document.getElementById("wizDryCheck").checked;
+      apiCall("finish_wizard", ui.backend, key, dry);
+    }
+
+    document.getElementById("cmdInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.value.trim()) {
+        const val = e.target.value.trim();
+        e.target.value = "";
+        apiCall("submit_text", val);
+      }
+    });
+
+    window.addEventListener("pywebviewready", () => {
+      apiCall("on_ready");
+    });
+
+    render();
+  </script>
+</body>
+</html>

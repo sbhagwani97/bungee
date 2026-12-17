@@ -162,6 +162,61 @@ def _call_claude_read_fallback(user_request: str, screen: ScreenState, history: 
             pass
 
 
+_DEFAULT_GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-flash-latest",
+    "gemini-pro-latest",
+]
+
+_DEFAULT_CLAUDE_MODELS = [
+    "sonnet",
+    "haiku",
+    "opus",
+]
+
+
+def list_available_models(backend: str, config: Config) -> list[str]:
+    """Return latest usable vision/planning models for the chosen backend (live-fetched for Gemini)."""
+    if backend == "claude":
+        return list(_DEFAULT_CLAUDE_MODELS)
+    if backend != "gemini":
+        return []
+
+    api_key = resolve_gemini_api_key(config)
+    if not api_key:
+        return list(_DEFAULT_GEMINI_MODELS)
+
+    try:
+        req = urllib.request.Request(
+            "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+            headers={"x-goog-api-key": api_key},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        live: list[str] = []
+        skip_tokens = ("tts", "image", "banana", "transcribe", "robotics", "embedding", "aqa")
+        for m in data.get("models", []):
+            methods = m.get("supportedGenerationMethods", [])
+            name = str(m.get("name", "")).replace("models/", "")
+            low = name.lower()
+            if "generateContent" in methods and "gemini" in low and not any(t in low for t in skip_tokens):
+                live.append(name)
+        if not live:
+            return list(_DEFAULT_GEMINI_MODELS)
+        # Put curated latest models at the top, followed by remaining live models
+        ordered = [m for m in _DEFAULT_GEMINI_MODELS if m in live]
+        for m in reversed(live):
+            if m not in ordered:
+                ordered.append(m)
+        return ordered
+    except Exception:
+        return list(_DEFAULT_GEMINI_MODELS)
+
+
 def resolve_gemini_api_key(config: Config) -> str | None:
     """Resolve Gemini API key from Config, environment, or local saved state."""
     if config.gemini_api_key and config.gemini_api_key.strip():

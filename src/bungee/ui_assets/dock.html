@@ -205,6 +205,19 @@
     .pill-live { background: var(--live-bg); color: var(--live-ink); }
     .pill-dry { background: var(--dry-bg); color: var(--dry-ink); }
 
+    .model-select {
+      background: var(--well);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11px;
+      max-width: 150px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
     .icon-btn {
       width: 28px;
       height: 28px;
@@ -456,6 +469,9 @@
           <button id="btnClaude" class="seg-btn" onclick="apiCall('switch_backend', 'claude')">Claude</button>
         </div>
 
+        <!-- Live Model Picker -->
+        <select id="modelSelect" class="model-select" title="Select model" onchange="apiCall('select_model', this.value)"></select>
+
         <!-- Live / Dry-run -->
         <button id="btnMode" class="pill-btn pill-live" onclick="apiCall('toggle_dry_run')">Live</button>
 
@@ -634,7 +650,7 @@
   </div>
 
   <script>
-    const ui = { view: "idle", backend: "gemini", dryRun: false, theme: "daylight", wizStep: 0 };
+    const ui = { view: "idle", backend: "gemini", model: "gemini-3.5-flash-lite", models: [], dryRun: false, theme: "daylight", wizStep: 0 };
 
     function apiCall(method, ...args) {
       if (window.pywebview && window.pywebview.api && window.pywebview.api[method]) {
@@ -651,6 +667,8 @@
     function applyStateFromPython(s) {
       if (s.view !== undefined) ui.view = s.view;
       if (s.backend !== undefined) ui.backend = s.backend;
+      if (s.model !== undefined) ui.model = s.model;
+      if (s.models !== undefined) ui.models = s.models;
       if (s.dryRun !== undefined) ui.dryRun = s.dryRun;
       if (s.theme !== undefined) ui.theme = s.theme;
       if (s.statusText !== undefined) document.getElementById("actStatus").textContent = s.statusText;
@@ -688,6 +706,22 @@
       const modeBtn = document.getElementById("btnMode");
       modeBtn.textContent = ui.dryRun ? "Dry-run" : "Live";
       modeBtn.className = "pill-btn " + (ui.dryRun ? "pill-dry" : "pill-live");
+
+      const sel = document.getElementById("modelSelect");
+      if (ui.models && ui.models.length > 0) {
+        const key = ui.models.join("|");
+        if (sel.dataset.key !== key) {
+          sel.innerHTML = "";
+          for (const m of ui.models) {
+            const opt = document.createElement("option");
+            opt.value = m;
+            opt.textContent = m;
+            sel.appendChild(opt);
+          }
+          sel.dataset.key = key;
+        }
+        if (ui.model) sel.value = ui.model;
+      }
 
       const mic = document.getElementById("micBtn");
       mic.className = "mic-btn" + (!isGem ? " claude" : "") + (ui.view === "listening" ? " listening" : "");

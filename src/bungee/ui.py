@@ -20,7 +20,7 @@ from .capture import capture_screen, enable_dpi_awareness
 from .config import Config
 from .executor import execute_action, speak_windows
 from .instant import match_instant_command
-from .planner import resolve_gemini_api_key, run_agent_task
+from .planner import list_available_models, resolve_gemini_api_key, run_agent_task
 from .safety import StopSignal
 from .voice import HotkeyController, LocalTranscriber, PushToTalkRecorder
 
@@ -32,10 +32,10 @@ _SWITCH_RE = re.compile(
 
 # Window dimensions (logical px) for each Refract UI state
 _VIEW_SIZES: dict[str, tuple[int, int]] = {
-    "idle": (720, 64),
-    "listening": (720, 142),
-    "acting": (720, 236),
-    "safety": (720, 162),
+    "idle": (830, 64),
+    "listening": (830, 142),
+    "acting": (830, 236),
+    "safety": (830, 162),
     "mini": (268, 48),
     "wizard": (560, 468),
 }
@@ -122,6 +122,9 @@ class _JsBridge:
     def switch_backend(self, name: str, model: str | None = None) -> None:
         self._app.switch_backend(name, model)
 
+    def select_model(self, model: str) -> None:
+        self._app.select_model(model)
+
     def toggle_dry_run(self) -> None:
         self._app.toggle_dry_run()
 
@@ -164,10 +167,15 @@ class BungeeWebApp:
         saved = load_saved_state()
         if saved.get("gemini_api_key") and not self.config.gemini_api_key:
             self.config.gemini_api_key = str(saved["gemini_api_key"]).strip()
+        if saved.get("gemini_model"):
+            self.config.gemini_model = str(saved["gemini_model"]).strip()
+        if saved.get("claude_model"):
+            self.config.claude_model = str(saved["claude_model"]).strip()
         if saved.get("backend") in ("gemini", "claude", "codex") and not force_setup:
             self.config.switch_backend(saved["backend"])
         if saved.get("theme") in ("daylight", "twilight"):
             self.theme_name = saved["theme"]
+        self._models_cache: dict[str, list[str]] = {}
 
         show_wizard = (force_setup or needs_onboarding()) and not skip_setup
         self.view_state = "wizard" if show_wizard else "idle"
@@ -187,9 +195,15 @@ class BungeeWebApp:
                 pass
 
     def _push_state(self, **extra: object) -> None:
+        models = self._models_cache.get(self.config.backend)
+        if not models:
+            models = list_available_models(self.config.backend, self.config)
+            self._models_cache[self.config.backend] = models
         payload: dict[str, object] = {
             "view": self.view_state,
             "backend": self.config.backend,
+            "model": self.config.active_model() or (models[0] if models else ""),
+            "models": models,
             "dryRun": self.config.dry_run,
             "theme": self.theme_name,
         }
@@ -277,7 +291,25 @@ class BungeeWebApp:
         if gemini_key.strip():
             payload["gemini_api_key"] = gemini_key.strip()
         save_state(payload)
+        self._models_cache.pop("gemini", None)
         self.set_view("idle")
+
+    def select_model(self, model: str) -> None:
+        clean = model.strip()
+        if not clean:
+            return
+        if self.config.backend == "gemini":
+            self.config.gemini_model = clean
+            self.config.model = None
+            save_state({"gemini_model": clean})
+        elif self.config.backend == "claude":
+            self.config.claude_model = clean
+            self.config.model = None
+            save_state({"claude_model": clean})
+        else:
+            self.config.model = clean
+        self._push_state()
+        self._push_log(f"Model -> {self.config.backend} ({clean})")
 
     def switch_backend(self, name: str, model: str | None = None) -> None:
         if name == "gemini":

@@ -239,7 +239,7 @@ def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str],
             f"{SYSTEM_PROMPT}\n\n"
             + _build_user_prompt(user_request, screen, history)
         )
-        cmd = [gemini_bin, "-p", prompt, "--output-format", "text", "--approval-mode", "plan"]
+        cmd = [gemini_bin, "-p", prompt, "--output-format", "text", "--approval-mode", "plan", "--skip-trust"]
         model = config.active_model()
         if model:
             cmd.extend(["-m", model])

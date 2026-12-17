@@ -35,10 +35,18 @@ def try_handle_meta_command(text: str, config: Config) -> bool:
     if m:
         new_backend = m.group(1).lower()
         new_model = m.group(2) if m.group(2) else None
-        bin_path = shutil.which(f"{new_backend}.cmd") or shutil.which(new_backend)
-        if not bin_path:
-            console.print(f"[red]Cannot switch to `{new_backend}`: CLI not found on PATH.[/red]")
-            return True
+        if new_backend == "gemini":
+            from .planner import resolve_gemini_api_key
+
+            ok_gem = bool(resolve_gemini_api_key(config) or shutil.which("gemini.cmd") or shutil.which("gemini"))
+            if not ok_gem:
+                console.print("[red]Cannot switch to `gemini`: no GEMINI_API_KEY configured.[/red]")
+                return True
+        else:
+            bin_path = shutil.which(f"{new_backend}.cmd") or shutil.which(new_backend)
+            if not bin_path:
+                console.print(f"[red]Cannot switch to `{new_backend}`: CLI not found on PATH.[/red]")
+                return True
         config.switch_backend(new_backend, model=new_model)
         msg = f"Switched to {config.backend} ({config.active_model() or 'default'})"
         console.print(f"[bold cyan]{msg}[/bold cyan]")
@@ -105,13 +113,19 @@ def cmd_doctor(config: Config) -> int:
     console.print(Panel.fit("BUNGEE System Check", style="bold cyan"))
     ok = True
 
-    # 1. Subscription CLIs
+    # 1. Backends (Gemini API key + CLIs)
+    from .planner import resolve_gemini_api_key
+
+    gem_key = resolve_gemini_api_key(config)
+    console.print(
+        f"Gemini API key: {'[green]OK[/green] (configured)' if gem_key else '[dim]not set (paste in Setup or set GEMINI_API_KEY)[/dim]'}"
+    )
     for name in ("claude", "gemini", "codex"):
         path = shutil.which(f"{name}.cmd") or shutil.which(name)
         marker = "[green]OK[/green]" if path else "[dim]not found[/dim]"
         selected = " [bold](selected)[/bold]" if name == config.backend else ""
         console.print(f"CLI `{name}`{selected}: {marker}" + (f" ({path})" if path else ""))
-        if name == config.backend and not path:
+        if name == config.backend and not path and not (name == "gemini" and gem_key):
             ok = False
 
     # 2. Microphone

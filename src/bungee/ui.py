@@ -680,11 +680,20 @@ class BungeeOverlayApp:
             self.entry.configure(fg=self.t["muted"])
 
     def _switch_backend(self, name: str, model: str | None = None) -> None:
-        bin_path = shutil.which(f"{name}.cmd") or shutil.which(name)
-        if not bin_path:
-            self._append_log(f"CLI `{name}` not found on PATH.")
-            self._set_view("acting")
-            return
+        if name == "gemini":
+            from .planner import resolve_gemini_api_key
+
+            has_gemini = bool(resolve_gemini_api_key(self.config) or shutil.which("gemini.cmd") or shutil.which("gemini"))
+            if not has_gemini:
+                self._append_log("No GEMINI_API_KEY saved yet. Run Setup (--setup) to paste your free key.")
+                self._set_view("acting")
+                return
+        else:
+            bin_path = shutil.which(f"{name}.cmd") or shutil.which(name)
+            if not bin_path:
+                self._append_log(f"CLI `{name}` not found on PATH.")
+                self._set_view("acting")
+                return
         self.config.switch_backend(name, model=model)
         self._apply_theme()
         self._append_log(f"Switched to {self.config.backend} ({self.config.active_model() or 'default'})")

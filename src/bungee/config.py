@@ -5,11 +5,12 @@ from dataclasses import dataclass
 
 @dataclass
 class Config:
-    backend: str = "claude"            # "claude" | "gemini" | "codex"
+    backend: str = "gemini"            # "gemini" | "claude" | "codex"
     model: str | None = None           # Optional explicit model override for current backend
     claude_model: str | None = "sonnet"
-    gemini_model: str | None = None    # None = Gemini CLI default (uses your signed-in plan)
+    gemini_model: str | None = "gemini-2.5-flash"
     codex_model: str | None = None
+    gemini_api_key: str | None = None  # Free-tier or paid Gemini API key (optional if env/state set)
     whisper_model: str = "base.en"     # faster-whisper model name ("tiny.en", "base.en", "base", "small")
     language: str | None = "en"        # ISO-639-1 code or None for auto-detect
     hotkey: str = "ctrl+space"         # "ctrl+space" | "right_alt"

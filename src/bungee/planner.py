@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 from typing import Callable
+import urllib.error
+import urllib.request
 
 from .actions import Action, parse_plan
 from .capture import ScreenState, capture_screen
@@ -160,6 +162,70 @@ def _call_claude_read_fallback(user_request: str, screen: ScreenState, history: 
             pass
 
 
+def resolve_gemini_api_key(config: Config) -> str | None:
+    """Resolve Gemini API key from Config, environment, or local saved state."""
+    if config.gemini_api_key and config.gemini_api_key.strip():
+        return config.gemini_api_key.strip()
+    for env_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"):
+        val = os.environ.get(env_name, "").strip()
+        if val:
+            return val
+    try:
+        from .onboarding import load_saved_state
+
+        saved = str(load_saved_state().get("gemini_api_key", "")).strip()
+        if saved:
+            return saved
+    except Exception:
+        pass
+    return None
+
+
+def _call_gemini_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
+    """Call Google Gemini REST API directly with screenshot + UI tree (fast, works with free-tier key)."""
+    model = config.active_model() or "gemini-2.5-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    prompt = _build_user_prompt(user_request, screen, history)
+    body = {
+        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"inline_data": {"mime_type": "image/png", "data": screen.to_base64()}},
+                    {"text": prompt},
+                ],
+            }
+        ],
+        "generationConfig": {"temperature": 0.1},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        # Never echo keys in error text
+        detail = detail.replace(api_key, "***")
+        raise RuntimeError(f"Gemini API HTTP {exc.code}: {detail}") from None
+    except Exception as exc:
+        raise RuntimeError(f"Gemini API request failed: {exc}") from None
+
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise RuntimeError(f"Gemini API returned no candidates: {str(data)[:200]}")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    return "\n".join(str(p.get("text", "")) for p in parts if p.get("text")).strip()
+
+
 def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
     gemini_bin = shutil.which("gemini.cmd") or shutil.which("gemini")
     if not gemini_bin:
@@ -241,7 +307,15 @@ def plan_next_actions(
         except Exception:
             raw = _call_claude_read_fallback(user_request, screen, history, config)
     elif backend == "gemini":
-        raw = _call_gemini_cli(user_request, screen, history, config)
+        api_key = resolve_gemini_api_key(config)
+        if api_key:
+            raw = _call_gemini_api(user_request, screen, history, config, api_key)
+        elif shutil.which("gemini.cmd") or shutil.which("gemini"):
+            raw = _call_gemini_cli(user_request, screen, history, config)
+        else:
+            raise RuntimeError(
+                "No GEMINI_API_KEY configured. Open Bungee Setup (--setup) to paste your free-tier key, or switch to Claude."
+            )
     elif backend == "codex":
         raw = _call_codex_cli(user_request, screen, history, config)
     else:

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tkinter as tk
+import webbrowser
 
 import sounddevice as sd
 
@@ -53,6 +54,8 @@ class BungeeOnboardingWizard:
 
         self.root = tk.Tk()
         self.start_dry_run = tk.BooleanVar(master=self.root, value=True)
+        existing_key = config.gemini_api_key or os.environ.get("GEMINI_API_KEY") or str(load_saved_state().get("gemini_api_key", ""))
+        self.gemini_key_var = tk.StringVar(master=self.root, value=existing_key)
         self.root.title("bungee — Setup")
         self.root.attributes("-topmost", True)
         self.root.resizable(False, False)
@@ -101,7 +104,7 @@ class BungeeOnboardingWizard:
         ).pack(anchor="w")
         tk.Label(
             title_col,
-            text="First-time setup · no API keys required",
+            text="First-time setup · Gemini free-tier key or Claude subscription",
             bg=t["surface"],
             fg=t["muted"],
             font=("Segoe UI", 9),
@@ -244,70 +247,109 @@ class BungeeOnboardingWizard:
             ).pack(anchor="w")
             tk.Label(
                 self.body,
-                text="Bungee uses your signed-in subscription CLI — no API keys needed. Sign in to either (or both) and switch anytime.",
+                text="Paste your free-tier Gemini API key (fastest, ~1s) and/or sign in to Claude Code with your subscription. Switch anytime.",
                 bg=t["surface"],
                 fg=t["muted"],
                 font=("Segoe UI", 9),
                 wraplength=480,
                 justify="left",
-            ).pack(anchor="w", pady=(4, 12))
+            ).pack(anchor="w", pady=(4, 10))
 
-            gem_ok = bool(shutil.which("gemini.cmd") or shutil.which("gemini"))
-            cla_ok = bool(shutil.which("claude.cmd") or shutil.which("claude"))
+            # ---- Gemini API Key Card ----
+            gem_card = tk.Frame(self.body, bg=t["well"], padx=12, pady=10)
+            gem_card.pack(fill="x", pady=4)
+            gem_top = tk.Frame(gem_card, bg=t["well"])
+            gem_top.pack(fill="x")
+            tk.Label(gem_top, text="Gemini (Free-tier API key)", bg=t["well"], fg=t["ink"], font=("Segoe UI", 9, "bold")).pack(side="left")
 
-            for key, title, ok, login_cmd, bg_pill, fg_pill in [
-                ("gemini", "Gemini CLI (Google login)", gem_ok, "gemini", t["gem_bg"], t["gem_ink"]),
-                ("claude", "Claude Code (Anthropic login)", cla_ok, "claude auth login", t["cla_bg"], t["cla_ink"]),
-            ]:
-                card = tk.Frame(self.body, bg=t["well"], padx=12, pady=10)
-                card.pack(fill="x", pady=5)
-                left = tk.Frame(card, bg=t["well"])
-                left.pack(side="left")
-                tk.Label(left, text=title, bg=t["well"], fg=t["ink"], font=("Segoe UI", 9, "bold")).pack(anchor="w")
-                status = "Installed on PATH" if ok else "Not installed yet"
-                tk.Label(left, text=status, bg=t["well"], fg=t["muted"], font=("Consolas", 8)).pack(anchor="w")
-
-                btns = tk.Frame(card, bg=t["well"])
-                btns.pack(side="right")
-
-                is_default = self.config.backend == key
-                tk.Button(
-                    btns,
-                    text="Default" if is_default else "Set default",
-                    command=lambda k=key: self._set_default_backend(k),
-                    bg=bg_pill if is_default else t["surface"],
-                    fg=fg_pill if is_default else t["muted"],
-                    bd=0,
-                    font=("Segoe UI", 8, "bold"),
-                    padx=9,
-                    pady=4,
-                    cursor="hand2",
-                ).pack(side="left", padx=(0, 6))
-
-                if ok:
-                    tk.Button(
-                        btns,
-                        text="Sign in",
-                        command=lambda c=login_cmd: self._launch_login_shell(c),
-                        bg=t["allow_bg"],
-                        fg=t["allow_fg"],
-                        bd=0,
-                        font=("Segoe UI", 8, "bold"),
-                        padx=10,
-                        pady=4,
-                        cursor="hand2",
-                    ).pack(side="left")
+            is_gem_def = self.config.backend == "gemini"
+            tk.Button(
+                gem_top,
+                text="Default" if is_gem_def else "Set default",
+                command=lambda: self._set_default_backend("gemini"),
+                bg=t["gem_bg"] if is_gem_def else t["surface"],
+                fg=t["gem_ink"] if is_gem_def else t["muted"],
+                bd=0,
+                font=("Segoe UI", 8, "bold"),
+                padx=9,
+                pady=3,
+                cursor="hand2",
+            ).pack(side="right")
 
             tk.Button(
-                self.body,
-                text="Refresh CLI status",
-                command=self._render_step,
-                bg=t["surface"],
+                gem_top,
+                text="Get free key",
+                command=lambda: webbrowser.open("https://aistudio.google.com/apikey"),
+                bg=t["well"],
                 fg=t["gem_accent"],
                 bd=0,
-                font=("Segoe UI", 9, "bold"),
+                font=("Segoe UI", 8, "bold"),
+                padx=8,
+                pady=3,
                 cursor="hand2",
-            ).pack(anchor="e", pady=(6, 0))
+            ).pack(side="right", padx=(0, 6))
+
+            gem_row = tk.Frame(gem_card, bg=t["well"])
+            gem_row.pack(fill="x", pady=(6, 0))
+            tk.Entry(
+                gem_row,
+                textvariable=self.gemini_key_var,
+                show="*",
+                bg=t["surface"],
+                fg=t["ink"],
+                insertbackground=t["gem_accent"],
+                bd=0,
+                font=("Consolas", 9),
+            ).pack(side="left", fill="x", expand=True, ipady=4, padx=(0, 8))
+
+            self.key_saved_lbl = tk.Label(
+                gem_row,
+                text="Saved" if self.gemini_key_var.get().strip() else "Paste key",
+                bg=t["well"],
+                fg=t["live_ink"] if self.gemini_key_var.get().strip() else t["muted"],
+                font=("Consolas", 8),
+            )
+            self.key_saved_lbl.pack(side="right")
+
+            # ---- Claude Subscription Card ----
+            cla_ok = bool(shutil.which("claude.cmd") or shutil.which("claude"))
+            cla_card = tk.Frame(self.body, bg=t["well"], padx=12, pady=10)
+            cla_card.pack(fill="x", pady=5)
+            left = tk.Frame(cla_card, bg=t["well"])
+            left.pack(side="left")
+            tk.Label(left, text="Claude Code (Subscription login)", bg=t["well"], fg=t["ink"], font=("Segoe UI", 9, "bold")).pack(anchor="w")
+            status = "Installed on PATH" if cla_ok else "Not installed yet"
+            tk.Label(left, text=status, bg=t["well"], fg=t["muted"], font=("Consolas", 8)).pack(anchor="w")
+
+            btns = tk.Frame(cla_card, bg=t["well"])
+            btns.pack(side="right")
+            is_cla_def = self.config.backend == "claude"
+            tk.Button(
+                btns,
+                text="Default" if is_cla_def else "Set default",
+                command=lambda: self._set_default_backend("claude"),
+                bg=t["cla_bg"] if is_cla_def else t["surface"],
+                fg=t["cla_ink"] if is_cla_def else t["muted"],
+                bd=0,
+                font=("Segoe UI", 8, "bold"),
+                padx=9,
+                pady=4,
+                cursor="hand2",
+            ).pack(side="left", padx=(0, 6))
+
+            if cla_ok:
+                tk.Button(
+                    btns,
+                    text="Sign in",
+                    command=lambda: self._launch_login_shell("claude auth login"),
+                    bg=t["allow_bg"],
+                    fg=t["allow_fg"],
+                    bd=0,
+                    font=("Segoe UI", 8, "bold"),
+                    padx=10,
+                    pady=4,
+                    cursor="hand2",
+                ).pack(side="left")
 
         else:
             self.back_btn.configure(state="normal")
@@ -368,7 +410,17 @@ class BungeeOnboardingWizard:
             self._render_step()
             return
         self.config.dry_run = bool(self.start_dry_run.get())
-        save_state({"onboarding_done": True, "backend": self.config.backend, "theme": self.theme_name})
+        key_val = self.gemini_key_var.get().strip()
+        if key_val:
+            self.config.gemini_api_key = key_val
+        save_payload = {
+            "onboarding_done": True,
+            "backend": self.config.backend,
+            "theme": self.theme_name,
+        }
+        if key_val:
+            save_payload["gemini_api_key"] = key_val
+        save_state(save_payload)
         self.completed = True
         self.root.destroy()
 
@@ -379,8 +431,10 @@ class BungeeOnboardingWizard:
 
 def run_onboarding_if_needed(config: Config, *, theme: str = "daylight", force: bool = False) -> bool:
     """Run first-time setup wizard when needed. Returns False if user closed the wizard early."""
+    saved = load_saved_state()
+    if saved.get("gemini_api_key") and not config.gemini_api_key:
+        config.gemini_api_key = str(saved["gemini_api_key"]).strip()
     if not force and not needs_onboarding():
-        saved = load_saved_state()
         if saved.get("backend") in ("gemini", "claude", "codex"):
             config.switch_backend(saved["backend"])
         return True

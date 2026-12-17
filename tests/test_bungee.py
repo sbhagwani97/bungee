@@ -60,7 +60,7 @@ def test_live_backend_switching(monkeypatch):
 
     assert try_handle_meta_command("switch to gemini", cfg) is True
     assert cfg.backend == "gemini"
-    assert cfg.active_model() is None
+    assert cfg.active_model() == "gemini-2.5-flash"
 
     assert try_handle_meta_command("/claude haiku", cfg) is True
     assert cfg.backend == "claude"
@@ -68,7 +68,7 @@ def test_live_backend_switching(monkeypatch):
 
     assert try_handle_meta_command("use gemini", cfg) is True
     assert cfg.backend == "gemini"
-    assert cfg.active_model() is None
+    assert cfg.active_model() == "gemini-2.5-flash"
 
     assert try_handle_meta_command("/dry-run", cfg) is True
     assert cfg.dry_run is True
@@ -130,6 +130,7 @@ def test_onboarding_wizard_steps(monkeypatch, tmp_path):
         wiz._next_step()
         wiz.root.update()
         assert wiz.step == 1
+        wiz.gemini_key_var.set("test-gemini-key-123")
         wiz._set_default_backend("claude")
         assert cfg.backend == "claude"
         wiz._next_step()
@@ -147,6 +148,9 @@ def test_onboarding_wizard_steps(monkeypatch, tmp_path):
     saved = load_saved_state()
     assert saved["onboarding_done"] is True
     assert saved["backend"] == "claude"
+    assert saved["gemini_api_key"] == "test-gemini-key-123"
+    from bungee.planner import resolve_gemini_api_key
+    assert resolve_gemini_api_key(Config()) == "test-gemini-key-123"
 
 
 

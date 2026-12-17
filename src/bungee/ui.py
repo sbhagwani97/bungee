@@ -8,6 +8,7 @@ from pathlib import Path
 import queue
 import re
 import shutil
+import sys
 import threading
 import time
 import tkinter as tk
@@ -90,8 +91,15 @@ def _strip_rich(msg: str) -> str:
 
 
 def _find_asset(filename: str) -> Path | None:
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass))
     here = Path(__file__).resolve()
-    for base in (here.parents[2], Path.cwd()):
+    if len(here.parents) > 2:
+        candidates.append(here.parents[2])
+    candidates.append(Path.cwd())
+    for base in candidates:
         p = base / "assets" / filename
         if p.exists():
             return p
@@ -849,7 +857,12 @@ class BungeeOverlayApp:
         self.root.mainloop()
 
 
-def launch_ui(config: Config, *, theme: str = "daylight") -> int:
+def launch_ui(config: Config, *, theme: str = "daylight", force_setup: bool = False, skip_setup: bool = False) -> int:
+    if not skip_setup:
+        from .onboarding import run_onboarding_if_needed
+
+        if not run_onboarding_if_needed(config, theme=theme, force=force_setup):
+            return 0
     app = BungeeOverlayApp(config, theme=theme)
     app.run()
     return 0
@@ -865,6 +878,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--hotkey", choices=["ctrl+space", "right_alt"], default="ctrl+space")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--speak", action="store_true")
+    p.add_argument("--setup", action="store_true", help="Open the first-run setup walkthrough")
+    p.add_argument("--skip-setup", action="store_true", help="Skip the first-run setup walkthrough")
     args = p.parse_args(argv)
 
     cfg = Config(
@@ -876,7 +891,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         speak_replies=args.speak,
     )
-    return launch_ui(cfg, theme=args.theme)
+    return launch_ui(cfg, theme=args.theme, force_setup=args.setup, skip_setup=args.skip_setup)
 
 
 if __name__ == "__main__":

@@ -130,6 +130,16 @@ bungee/
 └── README.md
 ```
 
+## Windows Installer & First-Run Setup
+
+Build the standalone `Bungee.exe` and the per-user Windows installer (`Bungee-Setup-0.1.0.exe`, no admin required):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
+```
+
+On first launch, **Bungee** automatically opens a 3-step Refract setup walkthrough that checks your microphone & display, lets you sign into **Gemini** or **Claude** with one click, and starts you in safe **Dry-run** mode. You can re-open the walkthrough anytime via Start Menu → **Bungee Setup Walkthrough** or `bungee-ui --setup`.
+
 ## Development & Tests
 
 ```powershell

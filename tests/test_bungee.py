@@ -117,4 +117,37 @@ def test_refract_ui_states_and_themes(monkeypatch):
         app._quit()
 
 
+def test_onboarding_wizard_steps(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    from bungee.onboarding import BungeeOnboardingWizard, load_saved_state, needs_onboarding
+
+    assert needs_onboarding() is True
+    cfg = Config(backend="gemini", dry_run=False)
+    wiz = BungeeOnboardingWizard(cfg, theme="daylight")
+    try:
+        wiz.root.update()
+        assert wiz.step == 0
+        wiz._next_step()
+        wiz.root.update()
+        assert wiz.step == 1
+        wiz._set_default_backend("claude")
+        assert cfg.backend == "claude"
+        wiz._next_step()
+        wiz.root.update()
+        assert wiz.step == 2
+        wiz._next_step()
+    finally:
+        try:
+            wiz.root.destroy()
+        except Exception:
+            pass
+
+    assert wiz.completed is True
+    assert needs_onboarding() is False
+    saved = load_saved_state()
+    assert saved["onboarding_done"] is True
+    assert saved["backend"] == "claude"
+
+
+
 

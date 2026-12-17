@@ -111,11 +111,14 @@
       width: 100%;
       height: 100%;
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
+      border: 1.5px solid var(--border);
+      border-radius: 22px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
+    }
+    .shell.pill {
+      border-radius: 999px;
     }
 
     /* ---- DOCK BAR ---- */
@@ -436,7 +439,7 @@
   </style>
 </head>
 <body>
-  <div class="shell">
+  <div id="shell" class="shell pill">
 
     <!-- ============ 1. MINI TUCKED PILL ============ -->
     <div id="miniView" class="mini-pill hidden" onclick="setView('idle')">
@@ -448,7 +451,7 @@
       </div>
       <span class="brand-wordmark" style="font-size:13px;">bungee</span>
       <span id="miniBadge" class="seg-btn active-gem" style="padding:2px 8px;font-size:11px;">Gemini</span>
-      <span class="mono-hint">Ctrl+Space</span>
+      <span id="miniHint" class="mono-hint">Ctrl+Space</span>
     </div>
 
     <!-- ============ 2. FULL BRANDED DOCK ============ -->
@@ -756,6 +759,9 @@
       if (s.dryRun !== undefined) ui.dryRun = s.dryRun;
       if (s.theme !== undefined) ui.theme = s.theme;
       if (s.statusText !== undefined) document.getElementById("actStatus").textContent = s.statusText;
+      if (s.miniStatus !== undefined) {
+        document.getElementById("miniHint").textContent = s.miniStatus || "Ctrl+Space";
+      }
       if (s.safetyText !== undefined) document.getElementById("safetyDesc").textContent = s.safetyText;
       if (s.hwMic !== undefined) document.getElementById("hwMic").textContent = s.hwMic;
       if (s.hwScreen !== undefined) document.getElementById("hwScreen").textContent = s.hwScreen;
@@ -790,6 +796,7 @@
 
     function render() {
       document.documentElement.classList.toggle("twilight", ui.theme === "twilight");
+      document.getElementById("shell").classList.toggle("pill", ui.view === "idle" || ui.view === "mini");
       document.getElementById("iconSun").classList.toggle("hidden", ui.theme === "twilight");
       document.getElementById("iconMoon").classList.toggle("hidden", ui.theme !== "twilight");
 

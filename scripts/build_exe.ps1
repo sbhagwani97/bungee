@@ -40,7 +40,7 @@ if (-not $Iscc) {
 if ($Iscc) {
     Write-Host "Building Bungee-Setup.exe with Inno Setup..." -ForegroundColor Cyan
     & $Iscc "installer\bungee.iss"
-    Write-Host "Built installer: $Root\dist\Bungee-Setup-0.2.5.exe" -ForegroundColor Green
+    Write-Host "Built installer: $Root\dist\Bungee-Setup-0.2.6.exe" -ForegroundColor Green
 } else {
     Write-Host "Inno Setup (ISCC.exe) not installed — skipping Setup installer. Portable folder is ready at dist\Bungee\Bungee.exe." -ForegroundColor Yellow
 }

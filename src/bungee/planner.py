@@ -667,6 +667,10 @@ def run_agent_task(
         log(f"[cyan]Planning via {config.backend} ({config.active_model() or 'default'})...[/cyan]")
         actions, raw = plan_next_actions(user_request, screen, history, config)
 
+        if stop_signal and stop_signal.is_stopped:
+            log("[yellow]Interrupted by newer instruction.[/yellow]")
+            break
+
         if not actions:
             log(f"[yellow]No actionable commands parsed. Raw reply:[/yellow] {raw[:300]}")
             break

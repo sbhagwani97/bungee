@@ -131,6 +131,15 @@ def test_refract_ui_states_and_themes(monkeypatch, tmp_path):
     assert app.config.backend == "ollama"
     assert app.config.ollama_model == "qwen2.5vl:7b"
 
+    # Verify barge-in preemption stops the active task's StopSignal and advances generation
+    from bungee.safety import StopSignal
+    old_stop = StopSignal()
+    app._active_stop = old_stop
+    gen1 = app._task_gen
+    gen2 = app._interrupt_active_task("barge-in")
+    assert gen2 == gen1 + 1
+    assert old_stop.is_stopped is True
+
 
 
 

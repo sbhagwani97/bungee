@@ -222,6 +222,9 @@ class BungeeWebApp:
         self.config = config
         self.theme_name = theme if theme in ("daylight", "twilight") else "daylight"
         self.stop_signal = StopSignal()
+        self._gen_lock = threading.Lock()
+        self._task_gen = 0
+        self._active_stop: StopSignal | None = None
         self.recorder = PushToTalkRecorder()
         self.transcriber = LocalTranscriber(model_size=config.whisper_model, language=config.language)
         self.busy_lock = threading.Lock()
@@ -530,9 +533,26 @@ class BungeeWebApp:
         elif self._stay_mini:
             self._push_state(miniStatus="")
 
+    def _interrupt_active_task(self, reason: str | None = None) -> int:
+        """Immediately stop any running task and advance the generation counter."""
+        with self._gen_lock:
+            self._task_gen += 1
+            gen = self._task_gen
+            prev = self._active_stop
+            self.stop_signal.trigger()
+            if prev is not None:
+                prev.trigger()
+        self.resolve_confirm(False)
+        if reason:
+            self._push_log(reason)
+        return gen
+
     def ptt_start(self) -> None:
         if self.view_state == "wizard":
             return
+        # Barge-in: speaking mid-task immediately stops whatever Bungee is currently doing
+        if self.busy_lock.locked():
+            self._interrupt_active_task("Interrupted current task — listening to new instruction...")
         if self.recorder.start():
             if self._stay_mini:
                 self._push_state(miniStatus="Listening...")
@@ -547,6 +567,7 @@ class BungeeWebApp:
             elif self.view_state == "listening":
                 self.set_view("idle")
             return
+        gen = self._interrupt_active_task()
         if self._stay_mini:
             self._push_state(miniStatus="Transcribing...")
         else:
@@ -557,12 +578,15 @@ class BungeeWebApp:
             t0 = time.perf_counter()
             transcript = self.transcriber.transcribe(audio)
             ms = int((time.perf_counter() - t0) * 1000)
+            with self._gen_lock:
+                if gen != self._task_gen:
+                    return
             if not transcript:
                 self._push_log("(no speech detected)")
                 self._push_state(statusText="Ready", miniStatus="")
                 return
             self._push_log(f"Heard ({ms} ms): {transcript}")
-            self._run_text_in_worker(transcript)
+            self._run_text_in_worker(transcript, gen=gen)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -570,14 +594,14 @@ class BungeeWebApp:
         clean = text.strip()
         if not clean:
             return
+        was_busy = self.busy_lock.locked()
+        gen = self._interrupt_active_task("Switching to latest instruction..." if was_busy else None)
         self._push_log(f"You: {clean}")
-        threading.Thread(target=self._run_text_in_worker, args=(clean,), daemon=True).start()
+        threading.Thread(target=self._run_text_in_worker, args=(clean, gen), daemon=True).start()
 
     def emergency_stop(self) -> None:
-        self.stop_signal.trigger()
-        self.resolve_confirm(False)
-        self._push_state(statusText="Stopped (Esc x2)")
-        self._push_log("Emergency stop triggered.")
+        self._interrupt_active_task("Emergency stop triggered.")
+        self._push_state(statusText="Stopped (Esc x2)", miniStatus="")
 
     def resolve_confirm(self, approved: bool) -> None:
         if self._pending_confirm is not None:
@@ -598,7 +622,7 @@ class BungeeWebApp:
         done.wait()
         return result["ok"]
 
-    def _run_text_in_worker(self, text: str) -> None:
+    def _run_text_in_worker(self, text: str, gen: int | None = None) -> None:
         low = text.strip().lower().rstrip(".!?")
         if low in ("/twilight", "twilight mode", "dark mode"):
             self.toggle_theme("twilight")
@@ -616,7 +640,12 @@ class BungeeWebApp:
             return
 
         with self.busy_lock:
-            self.stop_signal.reset()
+            with self._gen_lock:
+                if gen is not None and gen != self._task_gen:
+                    return
+                task_stop = StopSignal()
+                self._active_stop = task_stop
+                self.stop_signal = task_stop
             if not self._stay_mini:
                 self.set_view("acting")
             instant = match_instant_command(text)
@@ -629,11 +658,12 @@ class BungeeWebApp:
                         dry_run=self.config.dry_run,
                         confirm_risky=self.config.confirm_risky,
                         speak_replies=self.config.speak_replies,
-                        stop_signal=self.stop_signal,
+                        stop_signal=task_stop,
                         confirm_fn=self._ask_confirm_from_worker,
                     )
                     self._push_log(f"> {act.raw} -> {status}")
-                self._push_state(statusText="Done", miniStatus="")
+                if not task_stop.is_stopped:
+                    self._push_state(statusText="Done", miniStatus="")
                 return
 
             self._push_state(statusText=f"Planning via {self.config.backend}...", miniStatus="Thinking...")
@@ -641,15 +671,16 @@ class BungeeWebApp:
                 run_agent_task(
                     text,
                     self.config,
-                    stop_signal=self.stop_signal,
+                    stop_signal=task_stop,
                     log=self._push_log,
                     confirm_fn=self._ask_confirm_from_worker,
                 )
-                if not self.stop_signal.is_stopped:
+                if not task_stop.is_stopped:
                     self._push_state(statusText="Done", miniStatus="")
             except Exception as exc:
-                self._push_log(f"Error: {exc}")
-                self._push_state(statusText="Error", miniStatus="")
+                if not task_stop.is_stopped:
+                    self._push_log(f"Error: {exc}")
+                    self._push_state(statusText="Error", miniStatus="")
 
     def quit_app(self) -> None:
         self.stop_signal.trigger()

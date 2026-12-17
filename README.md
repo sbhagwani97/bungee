@@ -14,10 +14,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
-  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/Backends-Gemini%20%7C%20Claude-00E5FF?style=for-the-badge" alt="Gemini and Claude">
-  <img src="https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge" alt="MIT License">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0F2942?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-0E7490?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/Backends-Gemini%20%7C%20Claude-6D4C7D?style=for-the-badge" alt="Gemini and Claude">
+  <img src="https://img.shields.io/badge/License-MIT-15803D?style=for-the-badge" alt="MIT License">
 </p>
 
 ---
@@ -108,7 +108,9 @@ bungee/
 │   ├── bungee-logo.png           # App icon (PNG)
 │   └── bungee-logo.ico           # Windows multi-size icon
 ├── design/
-│   └── bungee-design-board.html  # Interactive Figma-style UI prototype & color system
+│   ├── bungee-refract-brand-board.html  # Refract Daylight branded UI system & prototype
+│   ├── bungee-design-board-v2.html      # 3-direction UI comparison board
+│   └── bungee-design-board.html         # Initial concept board
 ├── src/bungee/
 │   ├── actions.py                # One-line action grammar parser
 │   ├── capture.py                # DPI-aware screen capture + Windows UI Automation tree

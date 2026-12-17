@@ -151,6 +151,12 @@ class _JsBridge:
     def ptt_stop(self) -> None:
         self._app.ptt_stop()
 
+    def toggle_mic(self) -> None:
+        self._app.toggle_mic()
+
+    def cancel_mic(self) -> None:
+        self._app.cancel_mic()
+
     def submit_text(self, text: str) -> None:
         self._app.submit_text(text)
 
@@ -457,6 +463,19 @@ class BungeeWebApp:
             self.theme_name = "twilight" if self.theme_name == "daylight" else "daylight"
         save_state({"theme": self.theme_name})
         self._push_state()
+
+    def toggle_mic(self) -> None:
+        if self.view_state == "wizard":
+            return
+        if self.recorder.is_recording:
+            self.ptt_stop()
+        else:
+            self.ptt_start()
+
+    def cancel_mic(self) -> None:
+        self.recorder.stop()
+        if self.view_state == "listening":
+            self.set_view("idle")
 
     def ptt_start(self) -> None:
         if self.view_state == "wizard":

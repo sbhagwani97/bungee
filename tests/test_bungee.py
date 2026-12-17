@@ -90,13 +90,24 @@ def test_refract_ui_states_and_themes(monkeypatch, tmp_path):
     assert app.theme_name == "daylight"
     assert app.view_state == "wizard"
 
-    app.finish_wizard("gemini", "test-gemini-key-456", True)
+    app.finish_wizard({
+        "backend": "gemini",
+        "dryRun": True,
+        "geminiAuth": "api_key",
+        "claudeAuth": "subscription",
+        "openaiAuth": "api_key",
+        "geminiKey": "test-gemini-key-456",
+        "openaiKey": "test-openai-key-789",
+        "ollamaUrl": "http://127.0.0.1:11434",
+    })
     assert app.view_state == "idle"
     assert needs_onboarding() is False
     assert load_saved_state()["gemini_api_key"] == "test-gemini-key-456"
+    assert load_saved_state()["openai_auth"] == "api_key"
 
-    from bungee.planner import resolve_gemini_api_key
+    from bungee.planner import resolve_gemini_api_key, resolve_openai_api_key
     assert resolve_gemini_api_key(Config()) == "test-gemini-key-456"
+    assert resolve_openai_api_key(Config()) == "test-openai-key-789"
 
     app.set_view("listening")
     assert app.view_state == "listening"
@@ -110,8 +121,15 @@ def test_refract_ui_states_and_themes(monkeypatch, tmp_path):
 
     app.switch_backend("claude")
     assert app.config.backend == "claude"
+    app.switch_backend("openai")
+    assert app.config.backend == "openai"
     app.switch_backend("gemini")
     assert app.config.backend == "gemini"
+
+    monkeypatch.setattr("bungee.ui.list_ollama_models", lambda _cfg: ["qwen2.5vl:7b", "gemma3:12b"])
+    app.switch_backend("ollama")
+    assert app.config.backend == "ollama"
+    assert app.config.ollama_model == "qwen2.5vl:7b"
 
 
 

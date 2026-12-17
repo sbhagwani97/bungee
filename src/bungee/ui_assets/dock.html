@@ -21,6 +21,12 @@
       --cla-bg: #F0E8F5;
       --cla-ink: #6D4C7D;
       --cla-accent: #6D4C7D;
+      --oai-bg: #E6F4EE;
+      --oai-ink: #136F50;
+      --oai-accent: #136F50;
+      --oll-bg: #FEF3C7;
+      --oll-ink: #92400E;
+      --oll-accent: #B45309;
       --live-bg: #DCFCE7;
       --live-ink: #15803D;
       --dry-bg: #FEF3C7;
@@ -50,6 +56,12 @@
       --cla-bg: #312345;
       --cla-ink: #D8B4FE;
       --cla-accent: #7E57C2;
+      --oai-bg: #12382C;
+      --oai-ink: #6EE7B7;
+      --oai-accent: #10B981;
+      --oll-bg: #3D2B12;
+      --oll-ink: #FCD34D;
+      --oll-accent: #D97706;
       --live-bg: #123828;
       --live-ink: #86EFAC;
       --dry-bg: #3D2B12;
@@ -153,6 +165,8 @@
       flex-shrink: 0;
     }
     .mic-btn.claude { background: var(--cla-accent); }
+    .mic-btn.openai { background: var(--oai-accent); }
+    .mic-btn.ollama { background: var(--oll-accent); }
     .mic-btn.listening {
       background: var(--stop-ink);
       animation: micPulse 1s ease-in-out infinite;
@@ -194,6 +208,8 @@
     }
     .seg-btn.active-gem { background: var(--gem-bg); color: var(--gem-ink); }
     .seg-btn.active-cla { background: var(--cla-bg); color: var(--cla-ink); }
+    .seg-btn.active-oai { background: var(--oai-bg); color: var(--oai-ink); }
+    .seg-btn.active-oll { background: var(--oll-bg); color: var(--oll-ink); }
 
     .pill-btn {
       padding: 5px 10px;
@@ -463,10 +479,12 @@
         <!-- Command Input -->
         <input id="cmdInput" class="cmd-input" type="text" placeholder="Speak with Ctrl+Space, or type a task..." />
 
-        <!-- Dual Subscription Pill -->
+        <!-- Quad Provider Switcher -->
         <div class="seg-well">
           <button id="btnGemini" class="seg-btn active-gem" onclick="apiCall('switch_backend', 'gemini')">Gemini</button>
           <button id="btnClaude" class="seg-btn" onclick="apiCall('switch_backend', 'claude')">Claude</button>
+          <button id="btnOpenai" class="seg-btn" onclick="apiCall('switch_backend', 'openai')">OpenAI</button>
+          <button id="btnOllama" class="seg-btn" onclick="apiCall('switch_backend', 'ollama')">Ollama</button>
         </div>
 
         <!-- Live Model Picker -->
@@ -597,32 +615,77 @@
         </div>
 
         <!-- Step 2 -->
-        <div id="wizStep1" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
-          <div class="wiz-h2">Connect Gemini or Claude</div>
-          <div class="wiz-sub">Paste your free-tier Gemini API key (~1s speed) and/or sign in to Claude Code with your subscription. Switch live anytime.</div>
+        <div id="wizStep1" class="hidden" style="display:flex;flex-direction:column;gap:9px;">
+          <div class="wiz-h2">Choose your providers (Subscription, API key, or Local)</div>
+          <div class="wiz-sub">Configure whichever providers you use — switch live anytime from the dock.</div>
 
+          <!-- Gemini -->
           <div class="wiz-card">
             <div class="row-between">
-              <span style="font-size:12.5px;font-weight:600;">Gemini (Free-tier API key)</span>
-              <div style="display:flex;gap:6px;">
+              <span style="font-size:12.5px;font-weight:600;">Gemini</span>
+              <div style="display:flex;gap:6px;align-items:center;">
                 <button class="mono-hint" style="color:var(--gem-accent);font-weight:600;" onclick="apiCall('open_url', 'https://aistudio.google.com/apikey')">Get free key</button>
+                <div class="seg-well">
+                  <button id="gemAuthKey" class="seg-btn active-gem" onclick="setAuth('geminiAuth','api_key')">API key</button>
+                  <button id="gemAuthCli" class="seg-btn" onclick="setAuth('geminiAuth','cli')">CLI</button>
+                </div>
                 <button id="wizDefGem" class="seg-btn active-gem" onclick="wizSelectBackend('gemini')">Default</button>
               </div>
             </div>
-            <input id="wizGemKey" class="key-input" type="password" placeholder="Paste your GEMINI_API_KEY here (saved locally)" />
+            <input id="wizGemKey" class="key-input" type="password" placeholder="Paste GEMINI_API_KEY (saved locally)" />
           </div>
 
+          <!-- Claude -->
           <div class="wiz-card">
             <div class="row-between">
               <div>
-                <div style="font-size:12.5px;font-weight:600;">Claude Code (Subscription)</div>
+                <div style="font-size:12.5px;font-weight:600;">Claude</div>
                 <div id="wizClaudeStatus" class="mono-hint">Checking CLI...</div>
               </div>
-              <div style="display:flex;gap:6px;">
-                <button id="wizDefCla" class="seg-btn" onclick="wizSelectBackend('claude')">Set default</button>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <div class="seg-well">
+                  <button id="claAuthSub" class="seg-btn active-cla" onclick="setAuth('claudeAuth','subscription')">Subscription</button>
+                  <button id="claAuthKey" class="seg-btn" onclick="setAuth('claudeAuth','api_key')">API key</button>
+                </div>
                 <button id="wizClaudeSign" class="btn-primary" onclick="apiCall('launch_claude_login')">Sign in</button>
+                <button id="wizDefCla" class="seg-btn" onclick="wizSelectBackend('claude')">Set default</button>
               </div>
             </div>
+            <input id="wizAntKey" class="key-input hidden" type="password" placeholder="Paste ANTHROPIC_API_KEY (saved locally)" />
+          </div>
+
+          <!-- OpenAI -->
+          <div class="wiz-card">
+            <div class="row-between">
+              <div>
+                <div style="font-size:12.5px;font-weight:600;">OpenAI (ChatGPT / Codex)</div>
+                <div id="wizCodexStatus" class="mono-hint">Checking Codex CLI...</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <div class="seg-well">
+                  <button id="oaiAuthSub" class="seg-btn active-oai" onclick="setAuth('openaiAuth','subscription')">Subscription</button>
+                  <button id="oaiAuthKey" class="seg-btn" onclick="setAuth('openaiAuth','api_key')">API key</button>
+                </div>
+                <button id="wizCodexSign" class="btn-primary" onclick="apiCall('launch_codex_login')">Sign in</button>
+                <button id="wizDefOai" class="seg-btn" onclick="wizSelectBackend('openai')">Set default</button>
+              </div>
+            </div>
+            <input id="wizOaiKey" class="key-input hidden" type="password" placeholder="Paste OPENAI_API_KEY (saved locally)" />
+          </div>
+
+          <!-- Local Ollama -->
+          <div class="wiz-card">
+            <div class="row-between">
+              <div>
+                <div style="font-size:12.5px;font-weight:600;">Ollama (100% Local)</div>
+                <div id="wizOllamaStatus" class="mono-hint">Checking local Ollama...</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button class="btn-secondary" onclick="apiCall('detect_ollama', document.getElementById('wizOllamaUrl').value)">Detect models</button>
+                <button id="wizDefOll" class="seg-btn" onclick="wizSelectBackend('ollama')">Set default</button>
+              </div>
+            </div>
+            <input id="wizOllamaUrl" class="key-input" type="text" value="http://127.0.0.1:11434" placeholder="http://127.0.0.1:11434" />
           </div>
         </div>
 
@@ -650,7 +713,25 @@
   </div>
 
   <script>
-    const ui = { view: "idle", backend: "gemini", model: "gemini-3.5-flash-lite", models: [], dryRun: false, theme: "daylight", wizStep: 0 };
+    const ui = {
+      view: "idle",
+      backend: "gemini",
+      model: "gemini-3.5-flash-lite",
+      models: [],
+      dryRun: false,
+      theme: "daylight",
+      wizStep: 0,
+      geminiAuth: "api_key",
+      claudeAuth: "subscription",
+      openaiAuth: "subscription",
+    };
+
+    const BACKEND_META = {
+      gemini: { label: "Gemini", cls: "active-gem", color: "#0E7490" },
+      claude: { label: "Claude", cls: "active-cla", color: "#6D4C7D" },
+      openai: { label: "OpenAI", cls: "active-oai", color: "#136F50" },
+      ollama: { label: "Ollama", cls: "active-oll", color: "#B45309" },
+    };
 
     function apiCall(method, ...args) {
       if (window.pywebview && window.pywebview.api && window.pywebview.api[method]) {
@@ -676,8 +757,22 @@
       if (s.hwMic !== undefined) document.getElementById("hwMic").textContent = s.hwMic;
       if (s.hwScreen !== undefined) document.getElementById("hwScreen").textContent = s.hwScreen;
       if (s.claudeStatus !== undefined) document.getElementById("wizClaudeStatus").textContent = s.claudeStatus;
+      if (s.codexStatus !== undefined) document.getElementById("wizCodexStatus").textContent = s.codexStatus;
+      if (s.ollamaStatus !== undefined) document.getElementById("wizOllamaStatus").textContent = s.ollamaStatus;
+      if (s.geminiAuth !== undefined) ui.geminiAuth = s.geminiAuth;
+      if (s.claudeAuth !== undefined) ui.claudeAuth = s.claudeAuth;
+      if (s.openaiAuth !== undefined) ui.openaiAuth = s.openaiAuth;
       if (s.geminiKey !== undefined && !document.getElementById("wizGemKey").value) {
         document.getElementById("wizGemKey").value = s.geminiKey;
+      }
+      if (s.anthropicKey !== undefined && !document.getElementById("wizAntKey").value) {
+        document.getElementById("wizAntKey").value = s.anthropicKey;
+      }
+      if (s.openaiKey !== undefined && !document.getElementById("wizOaiKey").value) {
+        document.getElementById("wizOaiKey").value = s.openaiKey;
+      }
+      if (s.ollamaUrl !== undefined) {
+        document.getElementById("wizOllamaUrl").value = s.ollamaUrl;
       }
       render();
     }
@@ -695,13 +790,15 @@
       document.getElementById("iconSun").classList.toggle("hidden", ui.theme === "twilight");
       document.getElementById("iconMoon").classList.toggle("hidden", ui.theme !== "twilight");
 
-      const isGem = ui.backend === "gemini";
-      document.getElementById("btnGemini").className = "seg-btn" + (isGem ? " active-gem" : "");
-      document.getElementById("btnClaude").className = "seg-btn" + (!isGem ? " active-cla" : "");
-      document.getElementById("miniBadge").textContent = isGem ? "Gemini" : "Claude";
-      document.getElementById("miniBadge").className = "seg-btn " + (isGem ? "active-gem" : "active-cla");
-      document.getElementById("actPill").textContent = isGem ? "Gemini" : "Claude";
-      document.getElementById("actPill").className = "seg-btn " + (isGem ? "active-gem" : "active-cla");
+      const meta = BACKEND_META[ui.backend] || BACKEND_META.gemini;
+      document.getElementById("btnGemini").className = "seg-btn" + (ui.backend === "gemini" ? " active-gem" : "");
+      document.getElementById("btnClaude").className = "seg-btn" + (ui.backend === "claude" ? " active-cla" : "");
+      document.getElementById("btnOpenai").className = "seg-btn" + (ui.backend === "openai" ? " active-oai" : "");
+      document.getElementById("btnOllama").className = "seg-btn" + (ui.backend === "ollama" ? " active-oll" : "");
+      document.getElementById("miniBadge").textContent = meta.label;
+      document.getElementById("miniBadge").className = "seg-btn " + meta.cls;
+      document.getElementById("actPill").textContent = meta.label;
+      document.getElementById("actPill").className = "seg-btn " + meta.cls;
 
       const modeBtn = document.getElementById("btnMode");
       modeBtn.textContent = ui.dryRun ? "Dry-run" : "Live";
@@ -724,8 +821,8 @@
       }
 
       const mic = document.getElementById("micBtn");
-      mic.className = "mic-btn" + (!isGem ? " claude" : "") + (ui.view === "listening" ? " listening" : "");
-      document.getElementById("cordPath").setAttribute("stroke", isGem ? "#0E7490" : "#6D4C7D");
+      mic.className = "mic-btn " + ui.backend + (ui.view === "listening" ? " listening" : "");
+      document.getElementById("cordPath").setAttribute("stroke", meta.color);
 
       document.getElementById("miniView").classList.toggle("hidden", ui.view !== "mini");
       document.getElementById("wizardView").classList.toggle("hidden", ui.view !== "wizard");
@@ -746,13 +843,35 @@
         }
         document.getElementById("wizBack").style.visibility = ui.wizStep === 0 ? "hidden" : "visible";
         document.getElementById("wizNext").textContent = ui.wizStep === 2 ? "Launch Bungee" : "Continue";
-        document.getElementById("wizDefGem").className = "seg-btn" + (isGem ? " active-gem" : "");
-        document.getElementById("wizDefGem").textContent = isGem ? "Default" : "Set default";
-        document.getElementById("wizDefCla").className = "seg-btn" + (!isGem ? " active-cla" : "");
-        document.getElementById("wizDefCla").textContent = !isGem ? "Default" : "Set default";
+        document.getElementById("wizDefGem").className = "seg-btn" + (ui.backend === "gemini" ? " active-gem" : "");
+        document.getElementById("wizDefGem").textContent = ui.backend === "gemini" ? "Default" : "Set default";
+        document.getElementById("wizDefCla").className = "seg-btn" + (ui.backend === "claude" ? " active-cla" : "");
+        document.getElementById("wizDefCla").textContent = ui.backend === "claude" ? "Default" : "Set default";
+        document.getElementById("wizDefOai").className = "seg-btn" + (ui.backend === "openai" ? " active-oai" : "");
+        document.getElementById("wizDefOai").textContent = ui.backend === "openai" ? "Default" : "Set default";
+        document.getElementById("wizDefOll").className = "seg-btn" + (ui.backend === "ollama" ? " active-oll" : "");
+        document.getElementById("wizDefOll").textContent = ui.backend === "ollama" ? "Default" : "Set default";
+
+        document.getElementById("gemAuthKey").className = "seg-btn" + (ui.geminiAuth === "api_key" ? " active-gem" : "");
+        document.getElementById("gemAuthCli").className = "seg-btn" + (ui.geminiAuth === "cli" ? " active-gem" : "");
+        document.getElementById("wizGemKey").classList.toggle("hidden", ui.geminiAuth !== "api_key");
+
+        document.getElementById("claAuthSub").className = "seg-btn" + (ui.claudeAuth === "subscription" ? " active-cla" : "");
+        document.getElementById("claAuthKey").className = "seg-btn" + (ui.claudeAuth === "api_key" ? " active-cla" : "");
+        document.getElementById("wizAntKey").classList.toggle("hidden", ui.claudeAuth !== "api_key");
+        document.getElementById("wizClaudeSign").classList.toggle("hidden", ui.claudeAuth !== "subscription");
+
+        document.getElementById("oaiAuthSub").className = "seg-btn" + (ui.openaiAuth === "subscription" ? " active-oai" : "");
+        document.getElementById("oaiAuthKey").className = "seg-btn" + (ui.openaiAuth === "api_key" ? " active-oai" : "");
+        document.getElementById("wizOaiKey").classList.toggle("hidden", ui.openaiAuth !== "api_key");
+        document.getElementById("wizCodexSign").classList.toggle("hidden", ui.openaiAuth !== "subscription");
       }
     }
 
+    function setAuth(field, mode) {
+      ui[field] = mode;
+      render();
+    }
     function wizSelectBackend(name) {
       ui.backend = name;
       render();
@@ -762,9 +881,17 @@
     }
     function wizNext() {
       if (ui.wizStep < 2) { ui.wizStep++; render(); return; }
-      const key = document.getElementById("wizGemKey").value.trim();
-      const dry = document.getElementById("wizDryCheck").checked;
-      apiCall("finish_wizard", ui.backend, key, dry);
+      apiCall("finish_wizard", {
+        backend: ui.backend,
+        dryRun: document.getElementById("wizDryCheck").checked,
+        geminiAuth: ui.geminiAuth,
+        claudeAuth: ui.claudeAuth,
+        openaiAuth: ui.openaiAuth,
+        geminiKey: document.getElementById("wizGemKey").value.trim(),
+        anthropicKey: document.getElementById("wizAntKey").value.trim(),
+        openaiKey: document.getElementById("wizOaiKey").value.trim(),
+        ollamaUrl: document.getElementById("wizOllamaUrl").value.trim(),
+      });
     }
 
     document.getElementById("cmdInput").addEventListener("keydown", (e) => {

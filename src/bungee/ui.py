@@ -20,24 +20,32 @@ from .capture import capture_screen, enable_dpi_awareness
 from .config import Config
 from .executor import execute_action, speak_windows
 from .instant import match_instant_command
-from .planner import list_available_models, resolve_gemini_api_key, run_agent_task
+from .planner import (
+    list_available_models,
+    list_ollama_models,
+    resolve_anthropic_api_key,
+    resolve_gemini_api_key,
+    resolve_ollama_url,
+    resolve_openai_api_key,
+    run_agent_task,
+)
 from .safety import StopSignal
 from .voice import HotkeyController, LocalTranscriber, PushToTalkRecorder
 
 _RICH_TAG_RE = re.compile(r"\[/?[a-zA-Z0-9_ =#-]+\]")
 _SWITCH_RE = re.compile(
-    r"^(?:/|switch(?:\s+backend)?\s+to\s+|use\s+)(claude|gemini|codex)(?:\s+([a-z0-9._-]+))?\.?$",
+    r"^(?:/|switch(?:\s+backend)?\s+to\s+|use\s+)(claude|gemini|openai|codex|chatgpt|ollama)(?:\s+([a-z0-9._:-]+))?\.?$",
     re.I,
 )
 
 # Window dimensions (logical px) for each Refract UI state
 _VIEW_SIZES: dict[str, tuple[int, int]] = {
-    "idle": (830, 64),
-    "listening": (830, 142),
-    "acting": (830, 236),
-    "safety": (830, 162),
+    "idle": (930, 64),
+    "listening": (930, 142),
+    "acting": (930, 236),
+    "safety": (930, 162),
     "mini": (268, 48),
-    "wizard": (560, 468),
+    "wizard": (600, 560),
 }
 
 
@@ -116,8 +124,14 @@ class _JsBridge:
     def launch_claude_login(self) -> None:
         self._app.launch_claude_login()
 
-    def finish_wizard(self, backend: str, gemini_key: str, dry_run: bool) -> None:
-        self._app.finish_wizard(backend, gemini_key, dry_run)
+    def launch_codex_login(self) -> None:
+        self._app.launch_codex_login()
+
+    def detect_ollama(self, url: str) -> None:
+        self._app.detect_ollama(url)
+
+    def finish_wizard(self, payload: dict) -> None:
+        self._app.finish_wizard(payload)
 
     def switch_backend(self, name: str, model: str | None = None) -> None:
         self._app.switch_backend(name, model)
@@ -167,11 +181,27 @@ class BungeeWebApp:
         saved = load_saved_state()
         if saved.get("gemini_api_key") and not self.config.gemini_api_key:
             self.config.gemini_api_key = str(saved["gemini_api_key"]).strip()
+        if saved.get("anthropic_api_key") and not self.config.anthropic_api_key:
+            self.config.anthropic_api_key = str(saved["anthropic_api_key"]).strip()
+        if saved.get("openai_api_key") and not self.config.openai_api_key:
+            self.config.openai_api_key = str(saved["openai_api_key"]).strip()
+        if saved.get("ollama_url"):
+            self.config.ollama_url = str(saved["ollama_url"]).strip()
+        if saved.get("gemini_auth") in ("api_key", "cli"):
+            self.config.gemini_auth = saved["gemini_auth"]
+        if saved.get("claude_auth") in ("subscription", "api_key"):
+            self.config.claude_auth = saved["claude_auth"]
+        if saved.get("openai_auth") in ("subscription", "api_key"):
+            self.config.openai_auth = saved["openai_auth"]
         if saved.get("gemini_model"):
             self.config.gemini_model = str(saved["gemini_model"]).strip()
         if saved.get("claude_model"):
             self.config.claude_model = str(saved["claude_model"]).strip()
-        if saved.get("backend") in ("gemini", "claude", "codex") and not force_setup:
+        if saved.get("openai_model"):
+            self.config.openai_model = str(saved["openai_model"]).strip()
+        if saved.get("ollama_model"):
+            self.config.ollama_model = str(saved["ollama_model"]).strip()
+        if saved.get("backend") in ("gemini", "claude", "openai", "codex", "ollama") and not force_setup:
             self.config.switch_backend(saved["backend"])
         if saved.get("theme") in ("daylight", "twilight"):
             self.theme_name = saved["theme"]
@@ -234,7 +264,15 @@ class BungeeWebApp:
     # ---- JS API methods ----
     def on_ready(self) -> None:
         self._resize_for_view(self.view_state)
-        self._push_state(geminiKey=resolve_gemini_api_key(self.config) or "")
+        self._push_state(
+            geminiKey=resolve_gemini_api_key(self.config) or "",
+            anthropicKey=resolve_anthropic_api_key(self.config) or "",
+            openaiKey=resolve_openai_api_key(self.config) or "",
+            ollamaUrl=resolve_ollama_url(self.config),
+            geminiAuth=self.config.gemini_auth,
+            claudeAuth=self.config.claude_auth,
+            openaiAuth=self.config.openai_auth,
+        )
         if self.view_state == "wizard":
             threading.Thread(target=self._probe_hardware_for_wizard, daemon=True).start()
         threading.Thread(target=self._preload_whisper, daemon=True).start()
@@ -249,8 +287,11 @@ class BungeeWebApp:
             scr = f"OK — {s.screen_width}x{s.screen_height} display"
         except Exception:
             scr = "Screen capture unavailable"
-        cla = "Installed on PATH" if (shutil.which("claude.cmd") or shutil.which("claude")) else "Not installed yet"
-        self._push_state(hwMic=mic, hwScreen=scr, claudeStatus=cla)
+        cla = "Claude CLI installed" if (shutil.which("claude.cmd") or shutil.which("claude")) else "CLI not installed (use API key)"
+        cod = "Codex CLI installed" if (shutil.which("codex.cmd") or shutil.which("codex")) else "CLI not installed (npm i -g @openai/codex)"
+        ollama_models = list_ollama_models(self.config)
+        oll = f"{len(ollama_models)} model(s): {', '.join(ollama_models[:3])}" if ollama_models else "Not reachable (start Ollama)"
+        self._push_state(hwMic=mic, hwScreen=scr, claudeStatus=cla, codexStatus=cod, ollamaStatus=oll)
 
     def _preload_whisper(self) -> None:
         try:
@@ -278,20 +319,65 @@ class BungeeWebApp:
                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
             )
 
-    def finish_wizard(self, backend: str, gemini_key: str, dry_run: bool) -> None:
+    def launch_codex_login(self) -> None:
+        if os.name == "nt":
+            subprocess.Popen(
+                ["powershell", "-NoExit", "-Command", "codex login"],
+                creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+            )
+
+    def detect_ollama(self, url: str) -> None:
+        clean = (url or "http://127.0.0.1:11434").strip()
+        self.config.ollama_url = clean
+        save_state({"ollama_url": clean})
+        self._models_cache.pop("ollama", None)
+
+        def _probe() -> None:
+            models = list_ollama_models(self.config)
+            self._models_cache["ollama"] = models
+            if models and not self.config.ollama_model:
+                self.config.ollama_model = models[0]
+            status = f"Found {len(models)} model(s): {', '.join(models[:3])}" if models else f"No models found at {resolve_ollama_url(self.config)}"
+            self._push_state(ollamaStatus=status, ollamaUrl=resolve_ollama_url(self.config))
+
+        threading.Thread(target=_probe, daemon=True).start()
+
+    def finish_wizard(self, payload: dict) -> None:
+        backend = str(payload.get("backend", "gemini"))
         self.config.switch_backend(backend)
-        self.config.dry_run = bool(dry_run)
-        if gemini_key.strip():
-            self.config.gemini_api_key = gemini_key.strip()
-        payload: dict[str, object] = {
+        self.config.dry_run = bool(payload.get("dryRun", True))
+
+        gem_key = str(payload.get("geminiKey", "")).strip()
+        ant_key = str(payload.get("anthropicKey", "")).strip()
+        oai_key = str(payload.get("openaiKey", "")).strip()
+        oll_url = str(payload.get("ollamaUrl", "")).strip() or "http://127.0.0.1:11434"
+
+        self.config.gemini_auth = str(payload.get("geminiAuth", "api_key"))
+        self.config.claude_auth = str(payload.get("claudeAuth", "subscription"))
+        self.config.openai_auth = str(payload.get("openaiAuth", "subscription"))
+        self.config.ollama_url = oll_url
+
+        save_data: dict[str, object] = {
             "onboarding_done": True,
             "backend": self.config.backend,
             "theme": self.theme_name,
+            "gemini_auth": self.config.gemini_auth,
+            "claude_auth": self.config.claude_auth,
+            "openai_auth": self.config.openai_auth,
+            "ollama_url": oll_url,
         }
-        if gemini_key.strip():
-            payload["gemini_api_key"] = gemini_key.strip()
-        save_state(payload)
-        self._models_cache.pop("gemini", None)
+        if gem_key:
+            self.config.gemini_api_key = gem_key
+            save_data["gemini_api_key"] = gem_key
+        if ant_key:
+            self.config.anthropic_api_key = ant_key
+            save_data["anthropic_api_key"] = ant_key
+        if oai_key:
+            self.config.openai_api_key = oai_key
+            save_data["openai_api_key"] = oai_key
+
+        save_state(save_data)
+        self._models_cache.clear()
         self.set_view("idle")
 
     def select_model(self, model: str) -> None:
@@ -306,24 +392,54 @@ class BungeeWebApp:
             self.config.claude_model = clean
             self.config.model = None
             save_state({"claude_model": clean})
+        elif self.config.backend == "openai":
+            self.config.openai_model = clean
+            self.config.model = None
+            save_state({"openai_model": clean})
+        elif self.config.backend == "ollama":
+            self.config.ollama_model = clean
+            self.config.model = None
+            save_state({"ollama_model": clean})
         else:
             self.config.model = clean
         self._push_state()
         self._push_log(f"Model -> {self.config.backend} ({clean})")
 
     def switch_backend(self, name: str, model: str | None = None) -> None:
-        if name == "gemini":
-            has_gem = bool(resolve_gemini_api_key(self.config) or shutil.which("gemini.cmd") or shutil.which("gemini"))
-            if not has_gem:
+        b = name.lower()
+        if b in ("codex", "chatgpt"):
+            b = "openai"
+
+        if b == "gemini":
+            ok = bool(resolve_gemini_api_key(self.config) or shutil.which("gemini.cmd") or shutil.which("gemini"))
+            if not ok:
                 self.set_view("acting")
-                self._push_log("No GEMINI_API_KEY saved yet. Click ? to paste your free key.")
+                self._push_log("No GEMINI_API_KEY saved yet. Click ? to paste your key.")
                 return
-        else:
-            if not (shutil.which(f"{name}.cmd") or shutil.which(name)):
+        elif b == "claude":
+            ok = bool(resolve_anthropic_api_key(self.config) or shutil.which("claude.cmd") or shutil.which("claude"))
+            if not ok:
                 self.set_view("acting")
-                self._push_log(f"CLI `{name}` not found on PATH.")
+                self._push_log("No Claude Code CLI or ANTHROPIC_API_KEY configured. Click ? to set up.")
                 return
-        self.config.switch_backend(name, model=model)
+        elif b == "openai":
+            ok = bool(resolve_openai_api_key(self.config) or shutil.which("codex.cmd") or shutil.which("codex"))
+            if not ok:
+                self.set_view("acting")
+                self._push_log("No Codex CLI (ChatGPT subscription) or OPENAI_API_KEY configured. Click ? to set up.")
+                return
+        elif b == "ollama":
+            self._models_cache.pop("ollama", None)
+            models = list_ollama_models(self.config)
+            self._models_cache["ollama"] = models
+            if not models:
+                self.set_view("acting")
+                self._push_log(f"No Ollama models found at {resolve_ollama_url(self.config)}. Start Ollama or update URL in Setup (?).")
+                return
+            if not self.config.ollama_model or self.config.ollama_model not in models:
+                self.config.ollama_model = models[0]
+
+        self.config.switch_backend(b, model=model)
         save_state({"backend": self.config.backend})
         self._push_state()
         self._push_log(f"Switched to {self.config.backend} ({self.config.active_model() or 'default'})")
@@ -497,8 +613,9 @@ def launch_ui(config: Config, *, theme: str = "daylight", force_setup: bool = Fa
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="bungee-ui", description="Launch the BUNGEE Refract floating Windows dock.")
-    p.add_argument("--backend", choices=["claude", "gemini", "codex"], default="gemini")
+    p.add_argument("--backend", choices=["claude", "gemini", "openai", "codex", "ollama"], default="gemini")
     p.add_argument("--model", default="")
+    p.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     p.add_argument("--theme", choices=["daylight", "twilight"], default="daylight")
     p.add_argument("--whisper-model", default="base.en")
     p.add_argument("--language", default="en")
@@ -510,8 +627,9 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     cfg = Config(
-        backend=args.backend,
+        backend="openai" if args.backend == "codex" else args.backend,
         model=args.model or None,
+        ollama_url=args.ollama_url,
         whisper_model=args.whisper_model,
         language=None if args.language == "auto" else args.language,
         hotkey=args.hotkey,

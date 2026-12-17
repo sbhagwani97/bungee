@@ -21,7 +21,7 @@ from .voice import HotkeyController, LocalTranscriber, PushToTalkRecorder
 console = Console()
 
 _SWITCH_RE = re.compile(
-    r"^(?:/|switch(?:\s+backend)?\s+to\s+|use\s+)(claude|gemini|codex)(?:\s+([a-z0-9._-]+))?\.?$",
+    r"^(?:/|switch(?:\s+backend)?\s+to\s+|use\s+)(claude|gemini|openai|codex|chatgpt|ollama)(?:\s+([a-z0-9._:-]+))?\.?$",
     re.I,
 )
 
@@ -34,19 +34,9 @@ def try_handle_meta_command(text: str, config: Config) -> bool:
     m = _SWITCH_RE.match(low)
     if m:
         new_backend = m.group(1).lower()
+        if new_backend in ("codex", "chatgpt"):
+            new_backend = "openai"
         new_model = m.group(2) if m.group(2) else None
-        if new_backend == "gemini":
-            from .planner import resolve_gemini_api_key
-
-            ok_gem = bool(resolve_gemini_api_key(config) or shutil.which("gemini.cmd") or shutil.which("gemini"))
-            if not ok_gem:
-                console.print("[red]Cannot switch to `gemini`: no GEMINI_API_KEY configured.[/red]")
-                return True
-        else:
-            bin_path = shutil.which(f"{new_backend}.cmd") or shutil.which(new_backend)
-            if not bin_path:
-                console.print(f"[red]Cannot switch to `{new_backend}`: CLI not found on PATH.[/red]")
-                return True
         config.switch_backend(new_backend, model=new_model)
         msg = f"Switched to {config.backend} ({config.active_model() or 'default'})"
         console.print(f"[bold cyan]{msg}[/bold cyan]")
@@ -113,20 +103,30 @@ def cmd_doctor(config: Config) -> int:
     console.print(Panel.fit("BUNGEE System Check", style="bold cyan"))
     ok = True
 
-    # 1. Backends (Gemini API key + CLIs)
-    from .planner import resolve_gemini_api_key
+    # 1. Backends (API keys, Subscription CLIs, Local Ollama)
+    from .planner import (
+        list_ollama_models,
+        resolve_anthropic_api_key,
+        resolve_gemini_api_key,
+        resolve_ollama_url,
+        resolve_openai_api_key,
+    )
 
     gem_key = resolve_gemini_api_key(config)
+    ant_key = resolve_anthropic_api_key(config)
+    oai_key = resolve_openai_api_key(config)
+    oll_models = list_ollama_models(config)
+    console.print(f"Gemini API key: {'[green]OK[/green]' if gem_key else '[dim]not set[/dim]'}")
+    console.print(f"Anthropic API key: {'[green]OK[/green]' if ant_key else '[dim]not set[/dim]'}")
+    console.print(f"OpenAI API key: {'[green]OK[/green]' if oai_key else '[dim]not set[/dim]'}")
     console.print(
-        f"Gemini API key: {'[green]OK[/green] (configured)' if gem_key else '[dim]not set (paste in Setup or set GEMINI_API_KEY)[/dim]'}"
+        f"Ollama ({resolve_ollama_url(config)}): "
+        + (f"[green]OK[/green] ({len(oll_models)} models: {', '.join(oll_models[:4])})" if oll_models else "[dim]not reachable[/dim]")
     )
     for name in ("claude", "gemini", "codex"):
         path = shutil.which(f"{name}.cmd") or shutil.which(name)
         marker = "[green]OK[/green]" if path else "[dim]not found[/dim]"
-        selected = " [bold](selected)[/bold]" if name == config.backend else ""
-        console.print(f"CLI `{name}`{selected}: {marker}" + (f" ({path})" if path else ""))
-        if name == config.backend and not path and not (name == "gemini" and gem_key):
-            ok = False
+        console.print(f"CLI `{name}`: {marker}" + (f" ({path})" if path else ""))
 
     # 2. Microphone
     try:
@@ -231,8 +231,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="bungee",
         description="Voice-controlled Windows desktop agent powered by local Whisper + subscription CLIs.",
     )
-    p.add_argument("--backend", choices=["claude", "gemini", "codex"], default="claude", help="Subscription CLI backend")
-    p.add_argument("--model", default="", help="Optional model override for the active backend (e.g. sonnet, haiku, gemini-2.5-flash)")
+    p.add_argument("--backend", choices=["claude", "gemini", "openai", "codex", "ollama"], default="gemini", help="Planner backend")
+    p.add_argument("--model", default="", help="Optional model override for the active backend")
+    p.add_argument("--ollama-url", default="http://127.0.0.1:11434", help="Local Ollama server URL")
     p.add_argument("--whisper-model", default="base.en", help="Local faster-whisper model (tiny.en, base.en, base, small)")
     p.add_argument("--language", default="en", help="Spoken language ISO code, or 'auto'")
     p.add_argument("--hotkey", choices=["ctrl+space", "right_alt"], default="ctrl+space", help="Push-to-talk hotkey")
@@ -257,8 +258,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     config = Config(
-        backend=args.backend,
+        backend="openai" if args.backend == "codex" else args.backend,
         model=None if args.model in ("", "default", "none") else args.model,
+        ollama_url=args.ollama_url,
         whisper_model=args.whisper_model,
         language=None if args.language == "auto" else args.language,
         hotkey=args.hotkey,

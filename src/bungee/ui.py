@@ -95,6 +95,58 @@ def _screen_size() -> tuple[int, int]:
     return 1920, 1080
 
 
+class _JsBridge:
+    """Thin public-method bridge for pywebview js_api (avoids exposing internal objects to CLR introspection)."""
+
+    def __init__(self, app: "BungeeWebApp") -> None:
+        self._app = app
+
+    def on_ready(self) -> None:
+        self._app.on_ready()
+
+    def set_view(self, view: str) -> None:
+        self._app.set_view(view)
+
+    def open_setup(self) -> None:
+        self._app.open_setup()
+
+    def open_url(self, url: str) -> None:
+        self._app.open_url(url)
+
+    def launch_claude_login(self) -> None:
+        self._app.launch_claude_login()
+
+    def finish_wizard(self, backend: str, gemini_key: str, dry_run: bool) -> None:
+        self._app.finish_wizard(backend, gemini_key, dry_run)
+
+    def switch_backend(self, name: str, model: str | None = None) -> None:
+        self._app.switch_backend(name, model)
+
+    def toggle_dry_run(self) -> None:
+        self._app.toggle_dry_run()
+
+    def toggle_theme(self, target: str | None = None) -> None:
+        self._app.toggle_theme(target)
+
+    def ptt_start(self) -> None:
+        self._app.ptt_start()
+
+    def ptt_stop(self) -> None:
+        self._app.ptt_stop()
+
+    def submit_text(self, text: str) -> None:
+        self._app.submit_text(text)
+
+    def emergency_stop(self) -> None:
+        self._app.emergency_stop()
+
+    def resolve_confirm(self, approved: bool) -> None:
+        self._app.resolve_confirm(approved)
+
+    def quit_app(self) -> None:
+        self._app.quit_app()
+
+
 class BungeeWebApp:
     """Edge WebView2 host for the pixel-faithful Refract Bungee dock & setup wizard."""
 
@@ -386,7 +438,7 @@ class BungeeWebApp:
         self.window = webview.create_window(
             "bungee",
             url=html_path.as_uri(),
-            js_api=self,
+            js_api=_JsBridge(self),
             width=w,
             height=h,
             x=x,

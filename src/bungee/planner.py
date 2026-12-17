@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 from typing import Callable
+import urllib.error
+import urllib.request
 
 from .actions import Action, parse_plan
 from .capture import ScreenState, capture_screen
@@ -160,6 +162,183 @@ def _call_claude_read_fallback(user_request: str, screen: ScreenState, history: 
             pass
 
 
+_DEFAULT_GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-flash-latest",
+    "gemini-pro-latest",
+]
+
+_DEFAULT_CLAUDE_MODELS = [
+    "sonnet",
+    "haiku",
+    "opus",
+]
+
+_DEFAULT_OPENAI_MODELS = [
+    "default",
+    "gpt-5.4",
+    "gpt-5.3-codex",
+    "o4-mini",
+]
+
+
+def resolve_ollama_url(config: Config) -> str:
+    """Resolve local Ollama base URL from Config, env (OLLAMA_HOST / OLLAMA_BASE_URL), or saved state."""
+    for env_name in ("OLLAMA_BASE_URL", "OLLAMA_HOST"):
+        val = os.environ.get(env_name, "").strip()
+        if val:
+            url = val if val.startswith(("http://", "https://")) else f"http://{val}"
+            return url.rstrip("/")
+    try:
+        from .ui import load_saved_state
+
+        saved = str(load_saved_state().get("ollama_url", "")).strip()
+        if saved:
+            url = saved if saved.startswith(("http://", "https://")) else f"http://{saved}"
+            return url.rstrip("/")
+    except Exception:
+        pass
+    base = (config.ollama_url or "http://127.0.0.1:11434").strip()
+    if not base.startswith(("http://", "https://")):
+        base = f"http://{base}"
+    return base.rstrip("/")
+
+
+def list_ollama_models(config: Config) -> list[str]:
+    """Query local Ollama server (/api/tags) and return all hosted model names."""
+    url = f"{resolve_ollama_url(config)}/api/tags"
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        models = [str(m.get("name", "")).strip() for m in data.get("models", []) if m.get("name")]
+        return models
+    except Exception:
+        return []
+
+
+def list_available_models(backend: str, config: Config) -> list[str]:
+    """Return latest usable vision/planning models for the chosen backend."""
+    b = backend.lower()
+    if b == "claude":
+        return list(_DEFAULT_CLAUDE_MODELS)
+    if b in ("openai", "codex", "chatgpt"):
+        return list(_DEFAULT_OPENAI_MODELS)
+    if b == "ollama":
+        return list_ollama_models(config)
+    if b != "gemini":
+        return []
+
+    api_key = resolve_gemini_api_key(config)
+    if not api_key:
+        return list(_DEFAULT_GEMINI_MODELS)
+
+    try:
+        req = urllib.request.Request(
+            "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+            headers={"x-goog-api-key": api_key},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        live: list[str] = []
+        skip_tokens = ("tts", "image", "banana", "transcribe", "robotics", "embedding", "aqa")
+        for m in data.get("models", []):
+            methods = m.get("supportedGenerationMethods", [])
+            name = str(m.get("name", "")).replace("models/", "")
+            low = name.lower()
+            if "generateContent" in methods and "gemini" in low and not any(t in low for t in skip_tokens):
+                live.append(name)
+        if not live:
+            return list(_DEFAULT_GEMINI_MODELS)
+        # Put curated latest models at the top, followed by remaining live models
+        ordered = [m for m in _DEFAULT_GEMINI_MODELS if m in live]
+        for m in reversed(live):
+            if m not in ordered:
+                ordered.append(m)
+        return ordered
+    except Exception:
+        return list(_DEFAULT_GEMINI_MODELS)
+
+
+def _resolve_saved_key(state_field: str, config_val: str | None, env_names: tuple[str, ...]) -> str | None:
+    if config_val and config_val.strip():
+        return config_val.strip()
+    for env_name in env_names:
+        val = os.environ.get(env_name, "").strip()
+        if val:
+            return val
+    try:
+        from .ui import load_saved_state
+
+        saved = str(load_saved_state().get(state_field, "")).strip()
+        if saved:
+            return saved
+    except Exception:
+        pass
+    return None
+
+
+def resolve_gemini_api_key(config: Config) -> str | None:
+    return _resolve_saved_key("gemini_api_key", config.gemini_api_key, ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"))
+
+
+def resolve_anthropic_api_key(config: Config) -> str | None:
+    return _resolve_saved_key("anthropic_api_key", config.anthropic_api_key, ("ANTHROPIC_API_KEY",))
+
+
+def resolve_openai_api_key(config: Config) -> str | None:
+    return _resolve_saved_key("openai_api_key", config.openai_api_key, ("OPENAI_API_KEY",))
+
+
+def _call_gemini_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
+    """Call Google Gemini REST API directly with screenshot + UI tree (fast, works with free-tier key)."""
+    model = config.active_model() or "gemini-3.5-flash-lite"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    prompt = _build_user_prompt(user_request, screen, history)
+    body = {
+        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"inline_data": {"mime_type": "image/png", "data": screen.to_base64()}},
+                    {"text": prompt},
+                ],
+            }
+        ],
+        "generationConfig": {"temperature": 0.1},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        # Never echo keys in error text
+        detail = detail.replace(api_key, "***")
+        raise RuntimeError(f"Gemini API HTTP {exc.code}: {detail}") from None
+    except Exception as exc:
+        raise RuntimeError(f"Gemini API request failed: {exc}") from None
+
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise RuntimeError(f"Gemini API returned no candidates: {str(data)[:200]}")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    return "\n".join(str(p.get("text", "")) for p in parts if p.get("text")).strip()
+
+
 def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
     gemini_bin = shutil.which("gemini.cmd") or shutil.which("gemini")
     if not gemini_bin:
@@ -173,7 +352,7 @@ def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str],
             f"{SYSTEM_PROMPT}\n\n"
             + _build_user_prompt(user_request, screen, history)
         )
-        cmd = [gemini_bin, "-p", prompt, "--output-format", "text", "--approval-mode", "plan"]
+        cmd = [gemini_bin, "-p", prompt, "--output-format", "text", "--approval-mode", "plan", "--skip-trust"]
         model = config.active_model()
         if model:
             cmd.extend(["-m", model])
@@ -198,14 +377,16 @@ def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str],
 def _call_codex_cli(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
     codex_bin = shutil.which("codex.cmd") or shutil.which("codex")
     if not codex_bin:
-        raise RuntimeError("`codex` CLI not found on PATH. Install Codex CLI and run `codex login`.")
+        raise RuntimeError(
+            "`codex` CLI not found on PATH. Install Codex CLI (`npm i -g @openai/codex`) and run `codex login` with your ChatGPT subscription."
+        )
 
     img_path = screen.save_temp_png()
     try:
         prompt = f"{SYSTEM_PROMPT}\n\n" + _build_user_prompt(user_request, screen, history)
         cmd = [codex_bin, "exec", "--sandbox", "read-only", "-i", img_path]
         model = config.active_model()
-        if model:
+        if model and model != "default":
             cmd.extend(["-m", model])
         cmd.append(prompt)
         proc = subprocess.run(
@@ -226,24 +407,197 @@ def _call_codex_cli(user_request: str, screen: ScreenState, history: list[str], 
             pass
 
 
+def _call_ollama_api(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
+    """Call local Ollama /api/chat with screenshot + UI tree (100% local, zero cloud data)."""
+    base_url = resolve_ollama_url(config)
+    model = config.active_model()
+    if not model:
+        detected = list_ollama_models(config)
+        if not detected:
+            raise RuntimeError(
+                f"No Ollama models detected at {base_url}. Start Ollama and pull a vision model (e.g. `ollama pull qwen2.5vl:7b`)."
+            )
+        model = detected[0]
+
+    prompt = _build_user_prompt(user_request, screen, history)
+    body = {
+        "model": model,
+        "stream": False,
+        "options": {"temperature": 0.1},
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": prompt,
+                "images": [screen.to_base64()],
+            },
+        ],
+    }
+    req = urllib.request.Request(
+        f"{base_url}/api/chat",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=max(config.timeout_seconds, 60)) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(f"Ollama HTTP {exc.code} at {base_url}: {detail}") from None
+    except Exception as exc:
+        raise RuntimeError(f"Cannot reach Ollama at {base_url}: {exc}") from None
+
+    msg = data.get("message") or {}
+    return str(msg.get("content", "")).strip()
+
+
+def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
+    """Call Anthropic Messages API directly with screenshot + UI tree."""
+    alias_map = {
+        "sonnet": "claude-sonnet-4-5",
+        "haiku": "claude-haiku-4-5",
+        "opus": "claude-opus-4-5",
+    }
+    raw_model = config.active_model() or "sonnet"
+    model = alias_map.get(raw_model, raw_model)
+    prompt = _build_user_prompt(user_request, screen, history)
+    body = {
+        "model": model,
+        "max_tokens": 512,
+        "system": SYSTEM_PROMPT,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": "image/png",
+                            "data": screen.to_base64(),
+                        },
+                    },
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ],
+    }
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
+        raise RuntimeError(f"Anthropic API HTTP {exc.code}: {detail}") from None
+    except Exception as exc:
+        raise RuntimeError(f"Anthropic API request failed: {exc}") from None
+
+    blocks = data.get("content") or []
+    return "\n".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
+
+
+def _call_openai_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
+    """Call OpenAI Chat Completions API directly with screenshot + UI tree."""
+    raw_model = config.active_model()
+    model = "gpt-4.1-mini" if not raw_model or raw_model == "default" else raw_model
+    prompt = _build_user_prompt(user_request, screen, history)
+    body = {
+        "model": model,
+        "temperature": 0.1,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{screen.to_base64()}"},
+                    },
+                    {"type": "text", "text": prompt},
+                ],
+            },
+        ],
+    }
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
+        raise RuntimeError(f"OpenAI API HTTP {exc.code}: {detail}") from None
+    except Exception as exc:
+        raise RuntimeError(f"OpenAI API request failed: {exc}") from None
+
+    choices = data.get("choices") or []
+    if not choices:
+        raise RuntimeError("OpenAI API returned no choices.")
+    return str((choices[0].get("message") or {}).get("content", "")).strip()
+
+
 def plan_next_actions(
     user_request: str,
     screen: ScreenState,
     history: list[str],
     config: Config,
 ) -> tuple[list[Action], str]:
-    """Ask the configured subscription CLI for the next action(s)."""
+    """Ask the configured backend for the next action(s)."""
     backend = config.backend.lower()
     if backend == "claude":
-        prompt = _build_user_prompt(user_request, screen, history)
-        try:
-            raw = _call_claude_stream_json(prompt, screen, config)
-        except Exception:
-            raw = _call_claude_read_fallback(user_request, screen, history, config)
+        api_key = resolve_anthropic_api_key(config)
+        if config.claude_auth == "api_key" and api_key:
+            raw = _call_anthropic_api(user_request, screen, history, config, api_key)
+        elif shutil.which("claude.cmd") or shutil.which("claude"):
+            prompt = _build_user_prompt(user_request, screen, history)
+            try:
+                raw = _call_claude_stream_json(prompt, screen, config)
+            except Exception:
+                raw = _call_claude_read_fallback(user_request, screen, history, config)
+        elif api_key:
+            raw = _call_anthropic_api(user_request, screen, history, config, api_key)
+        else:
+            raise RuntimeError("No Claude Code CLI or ANTHROPIC_API_KEY configured. Open Setup (?) to configure Claude.")
     elif backend == "gemini":
-        raw = _call_gemini_cli(user_request, screen, history, config)
-    elif backend == "codex":
-        raw = _call_codex_cli(user_request, screen, history, config)
+        api_key = resolve_gemini_api_key(config)
+        if config.gemini_auth == "cli" and (shutil.which("gemini.cmd") or shutil.which("gemini")):
+            raw = _call_gemini_cli(user_request, screen, history, config)
+        elif api_key:
+            raw = _call_gemini_api(user_request, screen, history, config, api_key)
+        elif shutil.which("gemini.cmd") or shutil.which("gemini"):
+            raw = _call_gemini_cli(user_request, screen, history, config)
+        else:
+            raise RuntimeError("No GEMINI_API_KEY configured. Open Setup (?) to paste your key, or switch backends.")
+    elif backend in ("openai", "codex", "chatgpt"):
+        api_key = resolve_openai_api_key(config)
+        if config.openai_auth == "api_key" and api_key:
+            raw = _call_openai_api(user_request, screen, history, config, api_key)
+        elif shutil.which("codex.cmd") or shutil.which("codex"):
+            raw = _call_codex_cli(user_request, screen, history, config)
+        elif api_key:
+            raw = _call_openai_api(user_request, screen, history, config, api_key)
+        else:
+            raise RuntimeError(
+                "No Codex CLI (ChatGPT subscription) or OPENAI_API_KEY configured. Open Setup (?) to sign in or paste an API key."
+            )
+    elif backend == "ollama":
+        raw = _call_ollama_api(user_request, screen, history, config)
     else:
         raise ValueError(f"Unsupported backend: {config.backend}")
 

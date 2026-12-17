@@ -2,87 +2,50 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import math
+import json
 import os
 from pathlib import Path
-import queue
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
-import tkinter as tk
+import webbrowser
 
-from PIL import Image, ImageDraw, ImageTk
+import sounddevice as sd
+import webview
 
-from .capture import enable_dpi_awareness
+from .capture import capture_screen, enable_dpi_awareness
 from .config import Config
 from .executor import execute_action, speak_windows
 from .instant import match_instant_command
-from .planner import run_agent_task
+from .planner import (
+    list_available_models,
+    list_ollama_models,
+    resolve_anthropic_api_key,
+    resolve_gemini_api_key,
+    resolve_ollama_url,
+    resolve_openai_api_key,
+    run_agent_task,
+)
 from .safety import StopSignal
 from .voice import HotkeyController, LocalTranscriber, PushToTalkRecorder
 
 _RICH_TAG_RE = re.compile(r"\[/?[a-zA-Z0-9_ =#-]+\]")
 _SWITCH_RE = re.compile(
-    r"^(?:/|switch(?:\s+backend)?\s+to\s+|use\s+)(claude|gemini|codex)(?:\s+([a-z0-9._-]+))?\.?$",
+    r"^(?:/|switch(?:\s+backend)?\s+to\s+|use\s+)(claude|gemini|openai|codex|chatgpt|ollama)(?:\s+([a-z0-9._:-]+))?\.?$",
     re.I,
 )
-_PLACEHOLDER = "Speak with Ctrl+Space, or type a task..."
 
-THEMES: dict[str, dict[str, str]] = {
-    "daylight": {
-        "surface": "#F8FAFC",
-        "border": "#CFDCE8",
-        "divider": "#DCE6F0",
-        "ink": "#0F2942",
-        "muted": "#4E657A",
-        "well": "#EEF3F8",
-        "log_bg": "#F1F5F9",
-        "log_ink": "#334E68",
-        "gem_bg": "#E2F2F6",
-        "gem_ink": "#0B5D73",
-        "gem_accent": "#0E7490",
-        "cla_bg": "#F0E8F5",
-        "cla_ink": "#6D4C7D",
-        "cla_accent": "#6D4C7D",
-        "live_bg": "#DCFCE7",
-        "live_ink": "#15803D",
-        "dry_bg": "#FEF3C7",
-        "dry_ink": "#B45309",
-        "stop_bg": "#FDECEC",
-        "stop_ink": "#C83E37",
-        "safety_bg": "#FFFBEB",
-        "safety_border": "#F59E0B",
-        "allow_bg": "#0F2942",
-        "allow_fg": "#FFFFFF",
-    },
-    "twilight": {
-        "surface": "#121E30",
-        "border": "#253B56",
-        "divider": "#233852",
-        "ink": "#F1F5F9",
-        "muted": "#94B0C9",
-        "well": "#192B44",
-        "log_bg": "#0D1726",
-        "log_ink": "#CBD8E6",
-        "gem_bg": "#123C4D",
-        "gem_ink": "#67E8F9",
-        "gem_accent": "#0E7490",
-        "cla_bg": "#312345",
-        "cla_ink": "#D8B4FE",
-        "cla_accent": "#7E57C2",
-        "live_bg": "#123828",
-        "live_ink": "#86EFAC",
-        "dry_bg": "#3D2B12",
-        "dry_ink": "#FCD34D",
-        "stop_bg": "#3B181C",
-        "stop_ink": "#FCA5A5",
-        "safety_bg": "#2B2111",
-        "safety_border": "#D97706",
-        "allow_bg": "#0E7490",
-        "allow_fg": "#FFFFFF",
-    },
+# Window dimensions (logical px) for each Refract UI state
+_VIEW_SIZES: dict[str, tuple[int, int]] = {
+    "idle": (930, 64),
+    "listening": (930, 142),
+    "acting": (930, 236),
+    "safety": (930, 162),
+    "mini": (268, 48),
+    "wizard": (600, 560),
 }
 
 
@@ -90,703 +53,493 @@ def _strip_rich(msg: str) -> str:
     return _RICH_TAG_RE.sub("", msg)
 
 
-def _find_asset(filename: str) -> Path | None:
+def _find_dock_html() -> Path:
     candidates: list[Path] = []
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
-        candidates.append(Path(meipass))
-    here = Path(__file__).resolve()
-    if len(here.parents) > 2:
-        candidates.append(here.parents[2])
-    candidates.append(Path.cwd())
-    for base in candidates:
-        p = base / "assets" / filename
+        candidates.append(Path(meipass) / "bungee" / "ui_assets" / "dock.html")
+        candidates.append(Path(meipass) / "ui_assets" / "dock.html")
+    candidates.append(Path(__file__).resolve().parent / "ui_assets" / "dock.html")
+    for p in candidates:
         if p.exists():
             return p
-    return None
+    raise FileNotFoundError("Could not locate bungee/ui_assets/dock.html")
 
 
-def _apply_win11_rounded_corners(root: tk.Tk) -> None:
-    """Ask Windows 11 DWM for native anti-aliased rounded corners on the frameless window."""
-    if os.name != "nt":
-        return
+def _state_file() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".bungee")
+    return base / "Bungee" / "state.json"
+
+
+def load_saved_state() -> dict:
+    p = _state_file()
+    if not p.exists():
+        return {}
     try:
-        root.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
-        DWMWA_WINDOW_CORNER_PREFERENCE = 33
-        DWMWCP_ROUND = ctypes.c_int(2)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(DWMWCP_ROUND), ctypes.sizeof(DWMWCP_ROUND)
-        )
+        return json.loads(p.read_text(encoding="utf-8"))
     except Exception:
-        pass
+        return {}
 
 
-def _make_rounded_logo(size: int) -> ImageTk.PhotoImage | None:
-    logo_path = _find_asset("bungee-logo.png")
-    if logo_path is None:
-        return None
-    try:
-        src = Image.open(logo_path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-        mask = Image.new("L", (size, size), 0)
-        draw = ImageDraw.Draw(mask)
-        draw.rounded_rectangle((0, 0, size - 1, size - 1), radius=size // 3, fill=255)
-        src.putalpha(mask)
-        return ImageTk.PhotoImage(src)
-    except Exception:
-        return None
+def save_state(data: dict) -> None:
+    p = _state_file()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    existing = load_saved_state()
+    existing.update(data)
+    p.write_text(json.dumps(existing, indent=2), encoding="utf-8")
 
 
-class BungeeOverlayApp:
-    """Refract-branded floating Windows spotlight dock & contextual drawer for BUNGEE."""
+def needs_onboarding() -> bool:
+    return not bool(load_saved_state().get("onboarding_done", False))
 
-    def __init__(self, config: Config, *, theme: str = "daylight") -> None:
+
+def _screen_size() -> tuple[int, int]:
+    if os.name == "nt":
+        try:
+            user32 = ctypes.windll.user32
+            return int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
+        except Exception:
+            pass
+    return 1920, 1080
+
+
+class _JsBridge:
+    """Thin public-method bridge for pywebview js_api (avoids exposing internal objects to CLR introspection)."""
+
+    def __init__(self, app: "BungeeWebApp") -> None:
+        self._app = app
+
+    def on_ready(self) -> None:
+        self._app.on_ready()
+
+    def set_view(self, view: str) -> None:
+        self._app.set_view(view)
+
+    def open_setup(self) -> None:
+        self._app.open_setup()
+
+    def open_url(self, url: str) -> None:
+        self._app.open_url(url)
+
+    def launch_claude_login(self) -> None:
+        self._app.launch_claude_login()
+
+    def launch_codex_login(self) -> None:
+        self._app.launch_codex_login()
+
+    def detect_ollama(self, url: str) -> None:
+        self._app.detect_ollama(url)
+
+    def finish_wizard(self, payload: dict) -> None:
+        self._app.finish_wizard(payload)
+
+    def switch_backend(self, name: str, model: str | None = None) -> None:
+        self._app.switch_backend(name, model)
+
+    def select_model(self, model: str) -> None:
+        self._app.select_model(model)
+
+    def toggle_dry_run(self) -> None:
+        self._app.toggle_dry_run()
+
+    def toggle_theme(self, target: str | None = None) -> None:
+        self._app.toggle_theme(target)
+
+    def ptt_start(self) -> None:
+        self._app.ptt_start()
+
+    def ptt_stop(self) -> None:
+        self._app.ptt_stop()
+
+    def submit_text(self, text: str) -> None:
+        self._app.submit_text(text)
+
+    def emergency_stop(self) -> None:
+        self._app.emergency_stop()
+
+    def resolve_confirm(self, approved: bool) -> None:
+        self._app.resolve_confirm(approved)
+
+    def quit_app(self) -> None:
+        self._app.quit_app()
+
+
+class BungeeWebApp:
+    """Edge WebView2 host for the pixel-faithful Refract Bungee dock & setup wizard."""
+
+    def __init__(self, config: Config, *, theme: str = "daylight", force_setup: bool = False, skip_setup: bool = False) -> None:
         enable_dpi_awareness()
         self.config = config
-        self.theme_name = theme if theme in THEMES else "daylight"
-        self.view_state = "idle"  # "idle" | "listening" | "acting" | "safety" | "mini"
+        self.theme_name = theme if theme in ("daylight", "twilight") else "daylight"
         self.stop_signal = StopSignal()
         self.recorder = PushToTalkRecorder()
         self.transcriber = LocalTranscriber(model_size=config.whisper_model, language=config.language)
         self.busy_lock = threading.Lock()
-        self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
-        self._drag_x = 0
-        self._drag_y = 0
-        self._wave_phase = 0.0
-        self._wave_running = False
-        self._placeholder_active = True
         self._pending_confirm: tuple[threading.Event, dict[str, bool]] | None = None
+        self.window: webview.Window | None = None
 
-        self.root = tk.Tk()
-        self.root.title("bungee")
-        self.root.attributes("-topmost", True)
-        self.root.attributes("-alpha", 0.97)
-        self.root.overrideredirect(True)
+        saved = load_saved_state()
+        if saved.get("gemini_api_key") and not self.config.gemini_api_key:
+            self.config.gemini_api_key = str(saved["gemini_api_key"]).strip()
+        if saved.get("anthropic_api_key") and not self.config.anthropic_api_key:
+            self.config.anthropic_api_key = str(saved["anthropic_api_key"]).strip()
+        if saved.get("openai_api_key") and not self.config.openai_api_key:
+            self.config.openai_api_key = str(saved["openai_api_key"]).strip()
+        if saved.get("ollama_url"):
+            self.config.ollama_url = str(saved["ollama_url"]).strip()
+        if saved.get("gemini_auth") in ("api_key", "cli"):
+            self.config.gemini_auth = saved["gemini_auth"]
+        if saved.get("claude_auth") in ("subscription", "api_key"):
+            self.config.claude_auth = saved["claude_auth"]
+        if saved.get("openai_auth") in ("subscription", "api_key"):
+            self.config.openai_auth = saved["openai_auth"]
+        if saved.get("gemini_model"):
+            self.config.gemini_model = str(saved["gemini_model"]).strip()
+        if saved.get("claude_model"):
+            self.config.claude_model = str(saved["claude_model"]).strip()
+        if saved.get("openai_model"):
+            self.config.openai_model = str(saved["openai_model"]).strip()
+        if saved.get("ollama_model"):
+            self.config.ollama_model = str(saved["ollama_model"]).strip()
+        if saved.get("backend") in ("gemini", "claude", "openai", "codex", "ollama") and not force_setup:
+            self.config.switch_backend(saved["backend"])
+        if saved.get("theme") in ("daylight", "twilight"):
+            self.theme_name = saved["theme"]
+        self._models_cache: dict[str, list[str]] = {}
 
-        ico_path = _find_asset("bungee-logo.ico")
-        if ico_path is not None:
-            try:
-                self.root.iconbitmap(str(ico_path))
-            except Exception:
-                pass
-
-        self._logo_img = _make_rounded_logo(26)
-        self._mini_logo_img = _make_rounded_logo(20)
-
-        self._build_ui()
-        self._apply_theme()
-        self._set_view("idle")
-        self._position_bottom_center()
-        _apply_win11_rounded_corners(self.root)
+        show_wizard = (force_setup or needs_onboarding()) and not skip_setup
+        self.view_state = "wizard" if show_wizard else "idle"
 
         self.hotkeys = HotkeyController(
             self.config.hotkey,
-            on_ptt_start=lambda: self._post("ptt_start", None),
-            on_ptt_stop=lambda: self._post("ptt_stop", None),
-            on_emergency_stop=lambda: self._post("emergency_stop", None),
+            on_ptt_start=self.ptt_start,
+            on_ptt_stop=self.ptt_stop,
+            on_emergency_stop=self.emergency_stop,
         )
-        self.hotkeys.start()
 
+    def _eval_js(self, js: str) -> None:
+        if self.window is not None:
+            try:
+                self.window.evaluate_js(js)
+            except Exception:
+                pass
+
+    def _push_state(self, **extra: object) -> None:
+        models = self._models_cache.get(self.config.backend)
+        if not models:
+            models = list_available_models(self.config.backend, self.config)
+            self._models_cache[self.config.backend] = models
+        payload: dict[str, object] = {
+            "view": self.view_state,
+            "backend": self.config.backend,
+            "model": self.config.active_model() or (models[0] if models else ""),
+            "models": models,
+            "dryRun": self.config.dry_run,
+            "theme": self.theme_name,
+        }
+        payload.update(extra)
+        self._eval_js(f"applyStateFromPython({json.dumps(payload)})")
+
+    def _push_log(self, msg: str) -> None:
+        ts = time.strftime("%H:%M:%S")
+        line = f"[{ts}] {_strip_rich(msg)}"
+        self._eval_js(f"appendLogFromPython({json.dumps(line)})")
+
+    def _resize_for_view(self, view: str) -> None:
+        if self.window is None:
+            return
+        w, h = _VIEW_SIZES.get(view, (720, 64))
+        sw, sh = _screen_size()
+        try:
+            self.window.resize(w, h)
+            if view == "wizard":
+                self.window.move(max(20, (sw - w) // 2), max(20, (sh - h) // 2))
+            elif view == "mini":
+                self.window.move(max(20, sw - w - 28), max(20, sh - h - 76))
+            else:
+                self.window.move(max(20, (sw - w) // 2), max(20, sh - h - 76))
+        except Exception:
+            pass
+
+    # ---- JS API methods ----
+    def on_ready(self) -> None:
+        self._resize_for_view(self.view_state)
+        self._push_state(
+            geminiKey=resolve_gemini_api_key(self.config) or "",
+            anthropicKey=resolve_anthropic_api_key(self.config) or "",
+            openaiKey=resolve_openai_api_key(self.config) or "",
+            ollamaUrl=resolve_ollama_url(self.config),
+            geminiAuth=self.config.gemini_auth,
+            claudeAuth=self.config.claude_auth,
+            openaiAuth=self.config.openai_auth,
+        )
+        if self.view_state == "wizard":
+            threading.Thread(target=self._probe_hardware_for_wizard, daemon=True).start()
         threading.Thread(target=self._preload_whisper, daemon=True).start()
-        self.root.after(40, self._drain_queue)
 
-    @property
-    def t(self) -> dict[str, str]:
-        return THEMES[self.theme_name]
-
-    def _post(self, event: str, payload: object) -> None:
-        self._ui_queue.put((event, payload))
+    def _probe_hardware_for_wizard(self) -> None:
+        try:
+            mic = f"OK — {sd.query_devices(kind='input')['name'][:38]}"
+        except Exception:
+            mic = "No microphone found"
+        try:
+            s = capture_screen(max_width=640, include_uia=False)
+            scr = f"OK — {s.screen_width}x{s.screen_height} display"
+        except Exception:
+            scr = "Screen capture unavailable"
+        cla = "Claude CLI installed" if (shutil.which("claude.cmd") or shutil.which("claude")) else "CLI not installed (use API key)"
+        cod = "Codex CLI installed" if (shutil.which("codex.cmd") or shutil.which("codex")) else "CLI not installed (npm i -g @openai/codex)"
+        ollama_models = list_ollama_models(self.config)
+        oll = f"{len(ollama_models)} model(s): {', '.join(ollama_models[:3])}" if ollama_models else "Not reachable (start Ollama)"
+        self._push_state(hwMic=mic, hwScreen=scr, claudeStatus=cla, codexStatus=cod, ollamaStatus=oll)
 
     def _preload_whisper(self) -> None:
         try:
             self.transcriber.load()
-            self._post("log", f"Local Whisper ({self.config.whisper_model}) ready.")
+            self._push_log(f"Local Whisper ({self.config.whisper_model}) ready.")
         except Exception as exc:
-            self._post("log", f"Whisper error: {exc}")
+            self._push_log(f"Whisper error: {exc}")
 
-    def _position_bottom_center(self) -> None:
-        self.root.update_idletasks()
-        w = self.root.winfo_reqwidth()
-        h = self.root.winfo_reqheight()
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
-        x = max(20, (sw - w) // 2)
-        y = max(20, sh - h - 78)
-        self.root.geometry(f"+{x}+{y}")
-
-    def _start_drag(self, event: tk.Event) -> None:
-        self._drag_x = event.x
-        self._drag_y = event.y
-
-    def _on_drag(self, event: tk.Event) -> None:
-        x = self.root.winfo_x() + (event.x - self._drag_x)
-        y = self.root.winfo_y() + (event.y - self._drag_y)
-        self.root.geometry(f"+{x}+{y}")
-
-    def _bind_drag(self, widget: tk.Widget) -> None:
-        widget.bind("<ButtonPress-1>", self._start_drag)
-        widget.bind("<B1-Motion>", self._on_drag)
-
-    def _build_ui(self) -> None:
-        # Outer border frame
-        self.frame_border = tk.Frame(self.root, padx=1, pady=1)
-        self.frame_border.pack(fill="both", expand=True)
-
-        self.container = tk.Frame(self.frame_border)
-        self.container.pack(fill="both", expand=True)
-
-        # ---- MINI TUCKED PILL ----
-        self.mini_bar = tk.Frame(self.container, padx=12, pady=7, cursor="hand2")
-        if self._mini_logo_img is not None:
-            self.mini_logo_lbl = tk.Label(self.mini_bar, image=self._mini_logo_img, cursor="hand2")
-            self.mini_logo_lbl.pack(side="left", padx=(0, 7))
-            self.mini_logo_lbl.bind("<Button-1>", lambda _e: self._set_view("idle"))
-
-        self.mini_wordmark = tk.Label(
-            self.mini_bar, text="bungee", font=("Segoe UI", 10, "bold"), cursor="hand2"
-        )
-        self.mini_wordmark.pack(side="left", padx=(0, 8))
-        self.mini_wordmark.bind("<Button-1>", lambda _e: self._set_view("idle"))
-
-        self.mini_backend_lbl = tk.Label(
-            self.mini_bar, text="Gemini", font=("Segoe UI", 8, "bold"), padx=7, pady=2, cursor="hand2"
-        )
-        self.mini_backend_lbl.pack(side="left", padx=(0, 8))
-        self.mini_backend_lbl.bind("<Button-1>", lambda _e: self._set_view("idle"))
-
-        self.mini_hint_lbl = tk.Label(
-            self.mini_bar, text=self.config.hotkey.upper(), font=("Consolas", 8), cursor="hand2"
-        )
-        self.mini_hint_lbl.pack(side="left")
-        self.mini_hint_lbl.bind("<Button-1>", lambda _e: self._set_view("idle"))
-        self.mini_bar.bind("<Button-1>", lambda _e: self._set_view("idle"))
-
-        # ---- FULL BRANDED DOCK ----
-        self.full_wrap = tk.Frame(self.container)
-
-        # Main horizontal spotlight bar
-        self.dock_bar = tk.Frame(self.full_wrap, padx=12, pady=8)
-        self.dock_bar.pack(fill="x")
-
-        # Left Brand Anchor (draggable)
-        self.brand_box = tk.Frame(self.dock_bar, cursor="fleur")
-        self.brand_box.pack(side="left", padx=(0, 10))
-        self._bind_drag(self.brand_box)
-
-        if self._logo_img is not None:
-            self.logo_lbl = tk.Label(self.brand_box, image=self._logo_img, cursor="fleur")
-            self.logo_lbl.pack(side="left", padx=(0, 7))
-            self._bind_drag(self.logo_lbl)
-
-        self.wordmark_lbl = tk.Label(
-            self.brand_box, text="bungee", font=("Segoe UI", 11, "bold"), cursor="fleur"
-        )
-        self.wordmark_lbl.pack(side="left")
-        self._bind_drag(self.wordmark_lbl)
-
-        self.brand_divider = tk.Frame(self.dock_bar, width=1, height=22)
-        self.brand_divider.pack(side="left", padx=(0, 10))
-
-        # Circular Mic Button (Canvas-drawn crisp vector mic)
-        self.mic_canvas = tk.Canvas(self.dock_bar, width=34, height=34, highlightthickness=0, bd=0, cursor="hand2")
-        self.mic_canvas.pack(side="left", padx=(0, 10))
-        self.mic_canvas.bind("<ButtonPress-1>", lambda _e: self._on_ptt_start())
-        self.mic_canvas.bind("<ButtonRelease-1>", lambda _e: self._on_ptt_stop())
-
-        # Inline Command Input
-        self.entry = tk.Entry(
-            self.dock_bar,
-            bd=0,
-            font=("Segoe UI", 10),
-            width=30,
-        )
-        self.entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        self.entry.insert(0, _PLACEHOLDER)
-        self.entry.bind("<FocusIn>", self._on_entry_focus_in)
-        self.entry.bind("<FocusOut>", self._on_entry_focus_out)
-        self.entry.bind("<Return>", self._on_submit_text)
-
-        # Dual Subscription Segmented Switcher (Gemini | Claude)
-        self.backend_well = tk.Frame(self.dock_bar, padx=3, pady=3)
-        self.backend_well.pack(side="left", padx=(0, 8))
-
-        self.gemini_btn = tk.Button(
-            self.backend_well,
-            text="Gemini",
-            command=lambda: self._switch_backend("gemini"),
-            bd=0,
-            font=("Segoe UI", 9, "bold"),
-            padx=9,
-            pady=3,
-            cursor="hand2",
-        )
-        self.gemini_btn.pack(side="left")
-
-        self.claude_btn = tk.Button(
-            self.backend_well,
-            text="Claude",
-            command=lambda: self._switch_backend("claude"),
-            bd=0,
-            font=("Segoe UI", 9, "bold"),
-            padx=9,
-            pady=3,
-            cursor="hand2",
-        )
-        self.claude_btn.pack(side="left", padx=(2, 0))
-
-        # Live / Dry-run Pill
-        self.mode_btn = tk.Button(
-            self.dock_bar,
-            text="Live",
-            command=self._toggle_dry_run,
-            bd=0,
-            font=("Segoe UI", 9, "bold"),
-            padx=9,
-            pady=4,
-            cursor="hand2",
-        )
-        self.mode_btn.pack(side="left", padx=(0, 6))
-
-        # Daylight / Twilight Theme Toggle
-        self.theme_btn = tk.Button(
-            self.dock_bar,
-            text="D",
-            command=self._toggle_theme,
-            bd=0,
-            font=("Segoe UI", 9, "bold"),
-            padx=7,
-            pady=4,
-            cursor="hand2",
-        )
-        self.theme_btn.pack(side="left", padx=(0, 4))
-
-        # Tuck into Mini Pill
-        self.mini_btn = tk.Button(
-            self.dock_bar,
-            text="−",
-            command=lambda: self._set_view("mini"),
-            bd=0,
-            font=("Segoe UI", 11, "bold"),
-            padx=6,
-            pady=1,
-            cursor="hand2",
-        )
-        self.mini_btn.pack(side="left")
-
-        # Close
-        self.close_btn = tk.Button(
-            self.dock_bar,
-            text="×",
-            command=self._quit,
-            bd=0,
-            font=("Segoe UI", 11, "bold"),
-            padx=6,
-            pady=1,
-            cursor="hand2",
-        )
-        self.close_btn.pack(side="left")
-
-        # ---- CONTEXTUAL DRAWER (hidden when idle) ----
-        self.drawer_sep = tk.Frame(self.full_wrap, height=1)
-        self.drawer = tk.Frame(self.full_wrap, padx=14, pady=10)
-
-        # View 1: Listening (Elastic Bungee Cord Wave)
-        self.view_listening = tk.Frame(self.drawer)
-        top_listen = tk.Frame(self.view_listening)
-        top_listen.pack(fill="x", pady=(0, 6))
-        self.listen_title = tk.Label(
-            top_listen, text="Listening with local Whisper...", font=("Segoe UI", 9, "bold")
-        )
-        self.listen_title.pack(side="left")
-        self.listen_hint = tk.Label(
-            top_listen, text=f"release {self.config.hotkey.upper()} to run", font=("Consolas", 8)
-        )
-        self.listen_hint.pack(side="right")
-
-        self.wave_canvas = tk.Canvas(self.view_listening, height=30, highlightthickness=0, bd=0)
-        self.wave_canvas.pack(fill="x")
-
-        # View 2: Acting + Activity Log
-        self.view_acting = tk.Frame(self.drawer)
-        act_hdr = tk.Frame(self.view_acting)
-        act_hdr.pack(fill="x", pady=(0, 6))
-
-        self.act_backend_pill = tk.Label(act_hdr, text="Gemini", font=("Segoe UI", 8, "bold"), padx=8, pady=2)
-        self.act_backend_pill.pack(side="left", padx=(0, 8))
-
-        self.act_status_lbl = tk.Label(act_hdr, text="Ready", font=("Segoe UI", 9, "bold"))
-        self.act_status_lbl.pack(side="left")
-
-        self.hide_drawer_btn = tk.Button(
-            act_hdr,
-            text="Hide",
-            command=lambda: self._set_view("idle"),
-            bd=0,
-            font=("Segoe UI", 8),
-            padx=8,
-            pady=2,
-            cursor="hand2",
-        )
-        self.hide_drawer_btn.pack(side="right", padx=(6, 0))
-
-        self.stop_btn = tk.Button(
-            act_hdr,
-            text="Stop (Esc x2)",
-            command=self._on_emergency_stop,
-            bd=0,
-            font=("Segoe UI", 8, "bold"),
-            padx=9,
-            pady=2,
-            cursor="hand2",
-        )
-        self.stop_btn.pack(side="right")
-
-        self.log_box = tk.Text(
-            self.view_acting,
-            height=5,
-            bd=0,
-            font=("Consolas", 8),
-            wrap="word",
-            state="disabled",
-            padx=10,
-            pady=7,
-        )
-        self.log_box.pack(fill="x")
-
-        # View 3: Branded Safety Gate Drawer
-        self.view_safety = tk.Frame(self.drawer, padx=10, pady=8)
-        self.safety_title = tk.Label(
-            self.view_safety,
-            text="Bungee safety check — confirm action",
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        )
-        self.safety_title.pack(fill="x")
-
-        self.safety_detail = tk.Label(
-            self.view_safety,
-            text="",
-            font=("Segoe UI", 9),
-            anchor="w",
-            wraplength=520,
-            justify="left",
-        )
-        self.safety_detail.pack(fill="x", pady=(2, 8))
-
-        safety_btns = tk.Frame(self.view_safety)
-        safety_btns.pack(fill="x")
-        self.safety_btns_frame = safety_btns
-
-        self.allow_btn = tk.Button(
-            safety_btns,
-            text="Allow action",
-            command=lambda: self._resolve_confirm(True),
-            bd=0,
-            font=("Segoe UI", 9, "bold"),
-            padx=12,
-            pady=4,
-            cursor="hand2",
-        )
-        self.allow_btn.pack(side="right")
-
-        self.deny_btn = tk.Button(
-            safety_btns,
-            text="Cancel",
-            command=lambda: self._resolve_confirm(False),
-            bd=0,
-            font=("Segoe UI", 9),
-            padx=12,
-            pady=4,
-            cursor="hand2",
-        )
-        self.deny_btn.pack(side="right", padx=(0, 8))
-
-    def _draw_mic_button(self, listening: bool = False) -> None:
-        c = self.mic_canvas
-        c.delete("all")
-        t = self.t
-        c.configure(bg=t["surface"])
-        if listening:
-            fill = t["stop_ink"]
-        else:
-            fill = t["gem_accent"] if self.config.backend == "gemini" else t["cla_accent"]
-        c.create_oval(2, 2, 32, 32, fill=fill, outline="")
-        # Crisp vector microphone icon
-        c.create_rectangle(14, 9, 20, 19, fill="", outline="#FFFFFF", width=1.8)
-        c.create_arc(11, 13, 23, 23, start=180, extent=180, style="arc", outline="#FFFFFF", width=1.8)
-        c.create_line(17, 23, 17, 26, fill="#FFFFFF", width=1.8)
-
-    def _apply_theme(self) -> None:
-        t = self.t
-        is_gem = self.config.backend == "gemini"
-
-        self.root.configure(bg=t["border"])
-        self.frame_border.configure(bg=t["border"])
-        self.container.configure(bg=t["surface"])
-
-        # Mini pill
-        self.mini_bar.configure(bg=t["surface"])
-        if hasattr(self, "mini_logo_lbl"):
-            self.mini_logo_lbl.configure(bg=t["surface"])
-        self.mini_wordmark.configure(bg=t["surface"], fg=t["ink"])
-        self.mini_backend_lbl.configure(
-            text="Gemini" if is_gem else "Claude",
-            bg=t["gem_bg"] if is_gem else t["cla_bg"],
-            fg=t["gem_ink"] if is_gem else t["cla_ink"],
-        )
-        self.mini_hint_lbl.configure(bg=t["surface"], fg=t["muted"])
-
-        # Full dock
-        self.full_wrap.configure(bg=t["surface"])
-        self.dock_bar.configure(bg=t["surface"])
-        self.brand_box.configure(bg=t["surface"])
-        if hasattr(self, "logo_lbl"):
-            self.logo_lbl.configure(bg=t["surface"])
-        self.wordmark_lbl.configure(bg=t["surface"], fg=t["ink"])
-        self.brand_divider.configure(bg=t["divider"])
-
-        self._draw_mic_button(listening=self.view_state == "listening")
-
-        self.entry.configure(
-            bg=t["surface"],
-            fg=t["muted"] if self._placeholder_active else t["ink"],
-            insertbackground=t["gem_accent"],
-        )
-
-        self.backend_well.configure(bg=t["well"])
-        self.gemini_btn.configure(
-            bg=t["gem_bg"] if is_gem else t["well"],
-            fg=t["gem_ink"] if is_gem else t["muted"],
-            activebackground=t["gem_bg"],
-            activeforeground=t["gem_ink"],
-        )
-        self.claude_btn.configure(
-            bg=t["cla_bg"] if not is_gem else t["well"],
-            fg=t["cla_ink"] if not is_gem else t["muted"],
-            activebackground=t["cla_bg"],
-            activeforeground=t["cla_ink"],
-        )
-
-        self.mode_btn.configure(
-            text="Dry-run" if self.config.dry_run else "Live",
-            bg=t["dry_bg"] if self.config.dry_run else t["live_bg"],
-            fg=t["dry_ink"] if self.config.dry_run else t["live_ink"],
-            activebackground=t["dry_bg"] if self.config.dry_run else t["live_bg"],
-        )
-
-        self.theme_btn.configure(
-            text="Light" if self.theme_name == "daylight" else "Dark",
-            bg=t["well"],
-            fg=t["muted"],
-            activebackground=t["divider"],
-            activeforeground=t["ink"],
-        )
-
-        for b in (self.mini_btn, self.close_btn):
-            b.configure(bg=t["surface"], fg=t["muted"], activebackground=t["well"], activeforeground=t["ink"])
-
-        # Drawer
-        self.drawer_sep.configure(bg=t["divider"])
-        self.drawer.configure(bg=t["surface"])
-        self.view_listening.configure(bg=t["surface"])
-        for child in self.view_listening.winfo_children():
-            if isinstance(child, tk.Frame):
-                child.configure(bg=t["surface"])
-        self.listen_title.configure(bg=t["surface"], fg=t["ink"])
-        self.listen_hint.configure(bg=t["surface"], fg=t["muted"])
-        self.wave_canvas.configure(bg=t["surface"])
-
-        self.view_acting.configure(bg=t["surface"])
-        for child in self.view_acting.winfo_children():
-            if isinstance(child, tk.Frame):
-                child.configure(bg=t["surface"])
-        self.act_backend_pill.configure(
-            text="Gemini" if is_gem else "Claude",
-            bg=t["gem_bg"] if is_gem else t["cla_bg"],
-            fg=t["gem_ink"] if is_gem else t["cla_ink"],
-        )
-        self.act_status_lbl.configure(bg=t["surface"], fg=t["ink"])
-        self.hide_drawer_btn.configure(bg=t["well"], fg=t["muted"], activebackground=t["divider"])
-        self.stop_btn.configure(bg=t["stop_bg"], fg=t["stop_ink"], activebackground=t["stop_bg"])
-        self.log_box.configure(bg=t["log_bg"], fg=t["log_ink"])
-
-        self.view_safety.configure(bg=t["safety_bg"])
-        self.safety_title.configure(bg=t["safety_bg"], fg=t["ink"])
-        self.safety_detail.configure(bg=t["safety_bg"], fg=t["muted"])
-        self.safety_btns_frame.configure(bg=t["safety_bg"])
-        self.allow_btn.configure(bg=t["allow_bg"], fg=t["allow_fg"], activebackground=t["allow_bg"])
-        self.deny_btn.configure(bg=t["well"], fg=t["muted"], activebackground=t["divider"])
-
-    def _set_view(self, view: str) -> None:
+    def set_view(self, view: str) -> None:
         self.view_state = view
-        self.mini_bar.pack_forget()
-        self.full_wrap.pack_forget()
-        self.drawer_sep.pack_forget()
-        self.drawer.pack_forget()
-        self.view_listening.pack_forget()
-        self.view_acting.pack_forget()
-        self.view_safety.pack_forget()
+        self._resize_for_view(view)
+        self._push_state()
 
-        self._wave_running = False
+    def open_setup(self) -> None:
+        self.set_view("wizard")
+        threading.Thread(target=self._probe_hardware_for_wizard, daemon=True).start()
 
-        if view == "mini":
-            self.mini_bar.pack(fill="both", expand=True)
+    def open_url(self, url: str) -> None:
+        webbrowser.open(url)
+
+    def launch_claude_login(self) -> None:
+        if os.name == "nt":
+            subprocess.Popen(
+                ["powershell", "-NoExit", "-Command", "claude auth login"],
+                creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+            )
+
+    def launch_codex_login(self) -> None:
+        if os.name == "nt":
+            subprocess.Popen(
+                ["powershell", "-NoExit", "-Command", "codex login"],
+                creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+            )
+
+    def detect_ollama(self, url: str) -> None:
+        clean = (url or "http://127.0.0.1:11434").strip()
+        self.config.ollama_url = clean
+        save_state({"ollama_url": clean})
+        self._models_cache.pop("ollama", None)
+
+        def _probe() -> None:
+            models = list_ollama_models(self.config)
+            self._models_cache["ollama"] = models
+            if models and not self.config.ollama_model:
+                self.config.ollama_model = models[0]
+            status = f"Found {len(models)} model(s): {', '.join(models[:3])}" if models else f"No models found at {resolve_ollama_url(self.config)}"
+            self._push_state(ollamaStatus=status, ollamaUrl=resolve_ollama_url(self.config))
+
+        threading.Thread(target=_probe, daemon=True).start()
+
+    def finish_wizard(self, payload: dict) -> None:
+        backend = str(payload.get("backend", "gemini"))
+        self.config.switch_backend(backend)
+        self.config.dry_run = bool(payload.get("dryRun", True))
+
+        gem_key = str(payload.get("geminiKey", "")).strip()
+        ant_key = str(payload.get("anthropicKey", "")).strip()
+        oai_key = str(payload.get("openaiKey", "")).strip()
+        oll_url = str(payload.get("ollamaUrl", "")).strip() or "http://127.0.0.1:11434"
+
+        self.config.gemini_auth = str(payload.get("geminiAuth", "api_key"))
+        self.config.claude_auth = str(payload.get("claudeAuth", "subscription"))
+        self.config.openai_auth = str(payload.get("openaiAuth", "subscription"))
+        self.config.ollama_url = oll_url
+
+        save_data: dict[str, object] = {
+            "onboarding_done": True,
+            "backend": self.config.backend,
+            "theme": self.theme_name,
+            "gemini_auth": self.config.gemini_auth,
+            "claude_auth": self.config.claude_auth,
+            "openai_auth": self.config.openai_auth,
+            "ollama_url": oll_url,
+        }
+        if gem_key:
+            self.config.gemini_api_key = gem_key
+            save_data["gemini_api_key"] = gem_key
+        if ant_key:
+            self.config.anthropic_api_key = ant_key
+            save_data["anthropic_api_key"] = ant_key
+        if oai_key:
+            self.config.openai_api_key = oai_key
+            save_data["openai_api_key"] = oai_key
+
+        save_state(save_data)
+        self._models_cache.clear()
+        self.set_view("idle")
+
+    def select_model(self, model: str) -> None:
+        clean = model.strip()
+        if not clean:
+            return
+        if self.config.backend == "gemini":
+            self.config.gemini_model = clean
+            self.config.model = None
+            save_state({"gemini_model": clean})
+        elif self.config.backend == "claude":
+            self.config.claude_model = clean
+            self.config.model = None
+            save_state({"claude_model": clean})
+        elif self.config.backend == "openai":
+            self.config.openai_model = clean
+            self.config.model = None
+            save_state({"openai_model": clean})
+        elif self.config.backend == "ollama":
+            self.config.ollama_model = clean
+            self.config.model = None
+            save_state({"ollama_model": clean})
         else:
-            self.full_wrap.pack(fill="both", expand=True)
-            if view != "idle":
-                self.drawer_sep.pack(fill="x")
-                self.drawer.pack(fill="x")
-                if view == "listening":
-                    self.view_listening.pack(fill="x")
-                    self._wave_running = True
-                    self._animate_wave()
-                elif view == "acting":
-                    self.view_acting.pack(fill="x")
-                elif view == "safety":
-                    self.view_safety.pack(fill="x")
+            self.config.model = clean
+        self._push_state()
+        self._push_log(f"Model -> {self.config.backend} ({clean})")
 
-        self._draw_mic_button(listening=view == "listening")
+    def switch_backend(self, name: str, model: str | None = None) -> None:
+        b = name.lower()
+        if b in ("codex", "chatgpt"):
+            b = "openai"
 
-    def _animate_wave(self) -> None:
-        if not self._wave_running:
-            return
-        c = self.wave_canvas
-        c.delete("all")
-        w = max(c.winfo_width(), 520)
-        h = 30
-        mid = h / 2.0
-        color = self.t["gem_accent"] if self.config.backend == "gemini" else self.t["cla_accent"]
-        pts: list[float] = []
-        steps = 48
-        for i in range(steps + 1):
-            x = (w * i) / steps
-            env = math.sin(math.pi * (i / steps))  # Taut anchor ends, elastic bounce in middle
-            y = mid + math.sin(self._wave_phase + i * 0.42) * 10.0 * env
-            pts.extend([x, y])
-        c.create_line(*pts, fill=color, width=2.2, smooth=True)
-        self._wave_phase += 0.35
-        self.root.after(35, self._animate_wave)
+        if b == "gemini":
+            ok = bool(resolve_gemini_api_key(self.config) or shutil.which("gemini.cmd") or shutil.which("gemini"))
+            if not ok:
+                self.set_view("acting")
+                self._push_log("No GEMINI_API_KEY saved yet. Click ? to paste your key.")
+                return
+        elif b == "claude":
+            ok = bool(resolve_anthropic_api_key(self.config) or shutil.which("claude.cmd") or shutil.which("claude"))
+            if not ok:
+                self.set_view("acting")
+                self._push_log("No Claude Code CLI or ANTHROPIC_API_KEY configured. Click ? to set up.")
+                return
+        elif b == "openai":
+            ok = bool(resolve_openai_api_key(self.config) or shutil.which("codex.cmd") or shutil.which("codex"))
+            if not ok:
+                self.set_view("acting")
+                self._push_log("No Codex CLI (ChatGPT subscription) or OPENAI_API_KEY configured. Click ? to set up.")
+                return
+        elif b == "ollama":
+            self._models_cache.pop("ollama", None)
+            models = list_ollama_models(self.config)
+            self._models_cache["ollama"] = models
+            if not models:
+                self.set_view("acting")
+                self._push_log(f"No Ollama models found at {resolve_ollama_url(self.config)}. Start Ollama or update URL in Setup (?).")
+                return
+            if not self.config.ollama_model or self.config.ollama_model not in models:
+                self.config.ollama_model = models[0]
 
-    def _on_entry_focus_in(self, _event=None) -> None:
-        if self._placeholder_active:
-            self.entry.delete(0, "end")
-            self._placeholder_active = False
-            self.entry.configure(fg=self.t["ink"])
-
-    def _on_entry_focus_out(self, _event=None) -> None:
-        if not self.entry.get().strip():
-            self._placeholder_active = True
-            self.entry.insert(0, _PLACEHOLDER)
-            self.entry.configure(fg=self.t["muted"])
-
-    def _switch_backend(self, name: str, model: str | None = None) -> None:
-        bin_path = shutil.which(f"{name}.cmd") or shutil.which(name)
-        if not bin_path:
-            self._append_log(f"CLI `{name}` not found on PATH.")
-            self._set_view("acting")
-            return
-        self.config.switch_backend(name, model=model)
-        self._apply_theme()
-        self._append_log(f"Switched to {self.config.backend} ({self.config.active_model() or 'default'})")
+        self.config.switch_backend(b, model=model)
+        save_state({"backend": self.config.backend})
+        self._push_state()
+        self._push_log(f"Switched to {self.config.backend} ({self.config.active_model() or 'default'})")
         if self.config.speak_replies:
             speak_windows(f"Switched to {self.config.backend}")
 
-    def _toggle_dry_run(self) -> None:
+    def toggle_dry_run(self) -> None:
         self.config.dry_run = not self.config.dry_run
-        self._apply_theme()
+        self._push_state()
 
-    def _toggle_theme(self, target: str | None = None) -> None:
-        if target in THEMES:
+    def toggle_theme(self, target: str | None = None) -> None:
+        if target in ("daylight", "twilight"):
             self.theme_name = target
         else:
             self.theme_name = "twilight" if self.theme_name == "daylight" else "daylight"
-        self._apply_theme()
+        save_state({"theme": self.theme_name})
+        self._push_state()
 
-    def _append_log(self, text: str) -> None:
-        clean = _strip_rich(text)
-        ts = time.strftime("%H:%M:%S")
-        self.log_box.configure(state="normal")
-        self.log_box.insert("end", f"[{ts}] {clean}\n")
-        self.log_box.see("end")
-        self.log_box.configure(state="disabled")
-
-    def _on_ptt_start(self) -> None:
+    def ptt_start(self) -> None:
+        if self.view_state == "wizard":
+            return
         if self.recorder.start():
-            self._set_view("listening")
+            self.set_view("listening")
 
-    def _on_ptt_stop(self) -> None:
+    def ptt_stop(self) -> None:
         audio = self.recorder.stop()
         if audio.size == 0:
-            self._set_view("idle")
+            if self.view_state == "listening":
+                self.set_view("idle")
             return
-
-        self.act_status_lbl.configure(text="Transcribing...")
-        self._set_view("acting")
+        self.set_view("acting")
+        self._push_state(statusText="Transcribing...")
 
         def _worker() -> None:
             t0 = time.perf_counter()
             transcript = self.transcriber.transcribe(audio)
             ms = int((time.perf_counter() - t0) * 1000)
             if not transcript:
-                self._post("log", "(no speech detected)")
-                self._post("status_text", "Ready")
+                self._push_log("(no speech detected)")
+                self._push_state(statusText="Ready")
                 return
-            self._post("log", f"Heard ({ms} ms): {transcript}")
+            self._push_log(f"Heard ({ms} ms): {transcript}")
             self._run_text_in_worker(transcript)
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_emergency_stop(self) -> None:
-        self.stop_signal.trigger()
-        self._resolve_confirm(False)
-        self.act_status_lbl.configure(text="Stopped (Esc x2)")
-        self._append_log("Emergency stop triggered.")
+    def submit_text(self, text: str) -> None:
+        clean = text.strip()
+        if not clean:
+            return
+        self._push_log(f"You: {clean}")
+        threading.Thread(target=self._run_text_in_worker, args=(clean,), daemon=True).start()
 
-    def _on_submit_text(self, _event=None) -> None:
-        if self._placeholder_active:
-            return
-        text = self.entry.get().strip()
-        if not text:
-            return
-        self.entry.delete(0, "end")
-        self._append_log(f"You: {text}")
-        threading.Thread(target=self._run_text_in_worker, args=(text,), daemon=True).start()
+    def emergency_stop(self) -> None:
+        self.stop_signal.trigger()
+        self.resolve_confirm(False)
+        self._push_state(statusText="Stopped (Esc x2)")
+        self._push_log("Emergency stop triggered.")
+
+    def resolve_confirm(self, approved: bool) -> None:
+        if self._pending_confirm is not None:
+            done, result = self._pending_confirm
+            self._pending_confirm = None
+            result["ok"] = bool(approved)
+            done.set()
+            self.set_view("acting")
 
     def _ask_confirm_from_worker(self, reason: str, action) -> bool:
         done = threading.Event()
         result = {"ok": False}
-        self._post("confirm", (reason, action.raw, done, result))
+        self._pending_confirm = (done, result)
+        self.view_state = "safety"
+        self._resize_for_view("safety")
+        self._push_state(safetyText=f"{reason} — Action: {action.raw}")
         done.wait()
         return result["ok"]
-
-    def _resolve_confirm(self, approved: bool) -> None:
-        if self._pending_confirm is not None:
-            done, result = self._pending_confirm
-            self._pending_confirm = None
-            result["ok"] = approved
-            done.set()
-            self._set_view("acting")
 
     def _run_text_in_worker(self, text: str) -> None:
         low = text.strip().lower().rstrip(".!?")
         if low in ("/twilight", "twilight mode", "dark mode"):
-            self._post("theme", "twilight")
+            self.toggle_theme("twilight")
             return
         if low in ("/daylight", "daylight mode", "light mode"):
-            self._post("theme", "daylight")
+            self.toggle_theme("daylight")
+            return
+        if low in ("/setup", "open setup"):
+            self.open_setup()
             return
 
         m = _SWITCH_RE.match(low)
         if m:
-            self._post("switch", (m.group(1).lower(), m.group(2) if m.group(2) else None))
+            self.switch_backend(m.group(1).lower(), m.group(2) if m.group(2) else None)
             return
 
         with self.busy_lock:
             self.stop_signal.reset()
-            self._post("view", "acting")
+            self.set_view("acting")
             instant = match_instant_command(text)
             if instant is not None:
-                self._post("status_text", "Instant action")
+                self._push_state(statusText="Instant action")
                 for act in instant:
                     _, status = execute_action(
                         act,
@@ -797,81 +550,72 @@ class BungeeOverlayApp:
                         stop_signal=self.stop_signal,
                         confirm_fn=self._ask_confirm_from_worker,
                     )
-                    self._post("log", f"> {act.raw} -> {status}")
-                self._post("status_text", "Done")
+                    self._push_log(f"> {act.raw} -> {status}")
+                self._push_state(statusText="Done")
                 return
 
-            self._post("status_text", f"Planning via {self.config.backend}...")
+            self._push_state(statusText=f"Planning via {self.config.backend}...")
             try:
                 run_agent_task(
                     text,
                     self.config,
                     stop_signal=self.stop_signal,
-                    log=lambda msg: self._post("log", msg),
+                    log=self._push_log,
                     confirm_fn=self._ask_confirm_from_worker,
                 )
                 if not self.stop_signal.is_stopped:
-                    self._post("status_text", "Done")
+                    self._push_state(statusText="Done")
             except Exception as exc:
-                self._post("log", f"Error: {exc}")
-                self._post("status_text", "Error")
+                self._push_log(f"Error: {exc}")
+                self._push_state(statusText="Error")
 
-    def _drain_queue(self) -> None:
-        try:
-            while True:
-                event, payload = self._ui_queue.get_nowait()
-                if event == "log":
-                    self._append_log(str(payload))
-                elif event == "status_text":
-                    self.act_status_lbl.configure(text=str(payload))
-                elif event == "view":
-                    self._set_view(str(payload))
-                elif event == "theme":
-                    self._toggle_theme(str(payload))
-                elif event == "ptt_start":
-                    self._on_ptt_start()
-                elif event == "ptt_stop":
-                    self._on_ptt_stop()
-                elif event == "emergency_stop":
-                    self._on_emergency_stop()
-                elif event == "switch":
-                    backend, model = payload  # type: ignore[misc]
-                    self._switch_backend(backend, model)
-                elif event == "confirm":
-                    reason, raw_cmd, done, result = payload  # type: ignore[misc]
-                    self._pending_confirm = (done, result)
-                    self.safety_detail.configure(text=f"{reason}\nAction: {raw_cmd}")
-                    self._set_view("safety")
-        except queue.Empty:
-            pass
-        self.root.after(40, self._drain_queue)
-
-    def _quit(self) -> None:
-        self._wave_running = False
+    def quit_app(self) -> None:
         self.stop_signal.trigger()
-        self._resolve_confirm(False)
+        self.resolve_confirm(False)
         self.hotkeys.stop()
-        self.root.destroy()
+        if self.window is not None:
+            self.window.destroy()
 
-    def run(self) -> None:
-        self.root.mainloop()
+    def run(self) -> int:
+        html_path = _find_dock_html()
+        w, h = _VIEW_SIZES[self.view_state]
+        sw, sh = _screen_size()
+        x = max(20, (sw - w) // 2)
+        y = max(20, (sh - h) // 2) if self.view_state == "wizard" else max(20, sh - h - 76)
+
+        self.window = webview.create_window(
+            "bungee",
+            url=html_path.as_uri(),
+            js_api=_JsBridge(self),
+            width=w,
+            height=h,
+            x=x,
+            y=y,
+            frameless=True,
+            easy_drag=False,
+            on_top=True,
+            resizable=False,
+            shadow=True,
+            background_color="#F8FAFC" if self.theme_name == "daylight" else "#121E30",
+        )
+        self.hotkeys.start()
+        try:
+            webview.start(gui="edgechromium")
+        finally:
+            self.hotkeys.stop()
+        return 0
 
 
 def launch_ui(config: Config, *, theme: str = "daylight", force_setup: bool = False, skip_setup: bool = False) -> int:
-    if not skip_setup:
-        from .onboarding import run_onboarding_if_needed
-
-        if not run_onboarding_if_needed(config, theme=theme, force=force_setup):
-            return 0
-    app = BungeeOverlayApp(config, theme=theme)
-    app.run()
-    return 0
+    app = BungeeWebApp(config, theme=theme, force_setup=force_setup, skip_setup=skip_setup)
+    return app.run()
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="bungee-ui", description="Launch the BUNGEE Refract floating Windows dock.")
-    p.add_argument("--backend", choices=["claude", "gemini", "codex"], default="gemini")
+    p.add_argument("--backend", choices=["claude", "gemini", "openai", "codex", "ollama"], default="gemini")
     p.add_argument("--model", default="")
+    p.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     p.add_argument("--theme", choices=["daylight", "twilight"], default="daylight")
     p.add_argument("--whisper-model", default="base.en")
     p.add_argument("--language", default="en")
@@ -883,8 +627,9 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     cfg = Config(
-        backend=args.backend,
+        backend="openai" if args.backend == "codex" else args.backend,
         model=args.model or None,
+        ollama_url=args.ollama_url,
         whisper_model=args.whisper_model,
         language=None if args.language == "auto" else args.language,
         hotkey=args.hotkey,

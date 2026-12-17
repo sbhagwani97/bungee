@@ -16,9 +16,13 @@ Write-Host "Building Bungee.exe (onedir bundle for instant startup)..." -Foregro
     --icon "assets\bungee-logo.ico" `
     --add-data "assets\bungee-logo.png;assets" `
     --add-data "assets\bungee-logo.ico;assets" `
+    --add-data "src\bungee\ui_assets;bungee\ui_assets" `
     --collect-all faster_whisper `
     --collect-all ctranslate2 `
     --collect-all onnxruntime `
+    --collect-all webview `
+    --collect-all pythonnet `
+    --collect-all clr_loader `
     --hidden-import pynput.keyboard._win32 `
     --hidden-import pynput.mouse._win32 `
     "scripts\bungee_entry.py"
@@ -36,7 +40,7 @@ if (-not $Iscc) {
 if ($Iscc) {
     Write-Host "Building Bungee-Setup.exe with Inno Setup..." -ForegroundColor Cyan
     & $Iscc "installer\bungee.iss"
-    Write-Host "Built installer: $Root\dist\Bungee-Setup-0.1.0.exe" -ForegroundColor Green
+    Write-Host "Built installer: $Root\dist\Bungee-Setup-0.2.0.exe" -ForegroundColor Green
 } else {
     Write-Host "Inno Setup (ISCC.exe) not installed — skipping Setup installer. Portable folder is ready at dist\Bungee\Bungee.exe." -ForegroundColor Yellow
 }

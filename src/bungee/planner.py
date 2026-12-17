@@ -44,7 +44,10 @@ STRICT EXECUTION RULES (NEVER VIOLATE):
    - On the next turn, INSPECT THE NEW SCREENSHOT carefully. Did the text actually appear in the box? Did the page/app actually change?
    - If the previous `click` or `type` had NO visible effect on the screenshot, DO NOT emit `done`! Retry by clicking a better coordinate (or using `click X Y` directly on the input box interior) and typing again.
 4. NEVER HALLUCINATE SUCCESS: Never claim you typed, clicked, or sent something unless you can literally see the result in the latest screenshot.
-5. COORDINATE PRECISION: Image X Y coordinates are in the downscaled screenshot's pixel dimensions (given in the prompt). Always aim for the exact center of the target input field or button.
+5. NO WAIT LOOPS & NO REPEATING FAILED CLICKS:
+   - NEVER output a standalone `wait` turn if you already waited on the previous turn. Only use `wait` right after `open` or a navigation click in the SAME turn.
+   - If clicking a coordinate did not change the screen, NEVER click the exact same X Y again — pick a different element, scroll, or use a keyboard shortcut (`ctrl+l`, `tab`, `open "url"`).
+6. COORDINATE PRECISION: Image X Y coordinates are in the downscaled screenshot's pixel dimensions (given in the prompt). Always aim for the exact center of the target input field or button.
 """
 
 
@@ -744,6 +747,9 @@ def run_agent_task(
     """Run the multi-step observe -> plan -> execute loop for one voice request, maintaining session memory."""
     history: list[str] = []
     completed = False
+    consecutive_waits = 0
+    last_click_raw = ""
+    repeat_clicks = 0
 
     for step in range(1, config.max_steps + 1):
         if stop_signal and stop_signal.is_stopped:
@@ -753,9 +759,16 @@ def run_agent_task(
         log(f"[dim]Step {step}/{config.max_steps}: capturing screen & UI tree...[/dim]")
         screen = capture_screen(max_width=config.screenshot_max_width)
 
+        # Inject anti-stuck nudges if the model is looping on wait or repeating the exact same click
+        effective_request = user_request
+        if consecutive_waits >= 1:
+            effective_request += " [SYSTEM: Do NOT emit 'wait' alone again. Take a concrete click/type/press/open action now, or emit done.]"
+        if repeat_clicks >= 2:
+            effective_request += f" [SYSTEM: Your previous `{last_click_raw}` did not work. Do NOT repeat it — try a different coordinate, element, or shortcut.]"
+
         log(f"[cyan]Planning via {config.backend} ({config.active_model() or 'default'})...[/cyan]")
         actions, raw = plan_next_actions(
-            user_request, screen, history, config, session_history=session_history
+            effective_request, screen, history, config, session_history=session_history
         )
 
         if stop_signal and stop_signal.is_stopped:
@@ -765,6 +778,26 @@ def run_agent_task(
         if not actions:
             log(f"[yellow]No actionable commands parsed. Raw reply:[/yellow] {raw[:300]}")
             break
+
+        # Track wait-only turns and repeated identical clicks
+        if all(a.kind == "wait" for a in actions):
+            consecutive_waits += 1
+            if consecutive_waits >= 2:
+                log("[yellow]Skipped repeated wait-only turn.[/yellow]")
+                history.append("wait skipped (already waited)")
+                continue
+        else:
+            consecutive_waits = 0
+
+        if len(actions) == 1 and actions[0].kind == "click":
+            if actions[0].raw == last_click_raw:
+                repeat_clicks += 1
+            else:
+                last_click_raw = actions[0].raw
+                repeat_clicks = 1
+        else:
+            last_click_raw = ""
+            repeat_clicks = 0
 
         finished = False
         for action in actions:

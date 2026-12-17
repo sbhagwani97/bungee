@@ -9,6 +9,7 @@ import time
 import webbrowser
 
 import pyautogui
+import pyperclip
 
 from .actions import Action
 from .capture import ScreenState, enable_dpi_awareness
@@ -336,7 +337,28 @@ def execute_action(
             time.sleep(0.08)
         else:
             _focus_target_if_bungee_focused()
-        pyautogui.write(text, interval=0.01)
+        # Use clipboard paste for long text or any non-ASCII chars (curly quotes, em-dashes, newlines)
+        # because pyautogui.write() silently drops non-ASCII characters and is slow on long paragraphs.
+        needs_paste = len(text) > 20 or any(ord(ch) > 126 or ord(ch) < 32 for ch in text)
+        if needs_paste:
+            prev_clip = None
+            try:
+                prev_clip = pyperclip.paste()
+            except Exception:
+                pass
+            try:
+                pyperclip.copy(text)
+                time.sleep(0.03)
+                pyautogui.hotkey("ctrl", "v")
+                time.sleep(0.05)
+            finally:
+                if prev_clip is not None:
+                    try:
+                        pyperclip.copy(prev_clip)
+                    except Exception:
+                        pass
+        else:
+            pyautogui.write(text, interval=0.01)
         return True, f'Typed "{text}"'
 
     return True, f"Ignored unknown action: {action.raw}"

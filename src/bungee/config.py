@@ -25,8 +25,8 @@ class Config:
     confirm_risky: bool = True         # Ask before risky clicks/keys/deletes/sends
     speak_replies: bool = False        # Speak "say" / "done" replies using Windows TTS
     max_steps: int = 5                 # Max observe->plan->act turns per voice request
-    screenshot_max_width: int = 1280   # Downscale screenshots for speed
-    timeout_seconds: int = 45          # Planner timeout per turn
+    screenshot_max_width: int = 1024   # Downscale screenshots for fast vision encoding
+    timeout_seconds: int = 35          # Planner timeout per turn
 
     def active_model(self) -> str | None:
         if self.model:

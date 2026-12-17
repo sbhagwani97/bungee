@@ -99,7 +99,7 @@ def _call_claude_stream_json(prompt: str, screen: ScreenState, config: Config) -
                     "type": "image",
                     "source": {
                         "type": "base64",
-                        "media_type": "image/png",
+                        "media_type": screen.mime_type,
                         "data": screen.to_base64(),
                     },
                 },
@@ -337,42 +337,53 @@ def resolve_openai_api_key(config: Config) -> str | None:
 
 
 def _call_gemini_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
-    """Call Google Gemini REST API directly with screenshot + UI tree (fast, works with free-tier key)."""
+    """Call Google Gemini REST API directly with thinking disabled for low latency."""
     model = config.active_model() or "gemini-3.5-flash-lite"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     prompt = _build_user_prompt(user_request, screen, history)
-    body = {
+    base_body = {
         "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": [
             {
                 "role": "user",
                 "parts": [
-                    {"inline_data": {"mime_type": "image/png", "data": screen.to_base64()}},
+                    {"inline_data": {"mime_type": screen.mime_type, "data": screen.to_base64()}},
                     {"text": prompt},
                 ],
             }
         ],
-        "generationConfig": {"temperature": 0.1},
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300]
-        # Never echo keys in error text
-        detail = detail.replace(api_key, "***")
-        raise RuntimeError(f"Gemini API HTTP {exc.code}: {detail}") from None
-    except Exception as exc:
-        raise RuntimeError(f"Gemini API request failed: {exc}") from None
+
+    # Try with thinkingBudget=0 first for fastest response; fall back if a model disallows budget 0
+    gen_configs = [
+        {"temperature": 0.1, "maxOutputTokens": 256, "thinkingConfig": {"thinkingBudget": 0}},
+        {"temperature": 0.1, "maxOutputTokens": 256},
+    ]
+    data = None
+    last_err = ""
+    for gcfg in gen_configs:
+        body = {**base_body, "generationConfig": gcfg}
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
+            last_err = f"Gemini API HTTP {exc.code}: {detail}"
+            if exc.code == 400 and "thinking" in detail.lower():
+                continue
+            raise RuntimeError(last_err) from None
+        except Exception as exc:
+            raise RuntimeError(f"Gemini API request failed: {exc}") from None
+
+    if data is None:
+        raise RuntimeError(last_err or "Gemini API request failed.")
 
     candidates = data.get("candidates") or []
     if not candidates:
@@ -465,7 +476,8 @@ def _call_ollama_api(user_request: str, screen: ScreenState, history: list[str],
     body = {
         "model": model,
         "stream": False,
-        "options": {"temperature": 0.1},
+        "think": False,
+        "options": {"temperature": 0.1, "num_predict": 256},
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -506,7 +518,7 @@ def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[st
     prompt = _build_user_prompt(user_request, screen, history)
     body = {
         "model": model,
-        "max_tokens": 512,
+        "max_tokens": 256,
         "system": SYSTEM_PROMPT,
         "messages": [
             {
@@ -516,7 +528,7 @@ def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[st
                         "type": "image",
                         "source": {
                             "type": "base64",
-                            "media_type": "image/png",
+                            "media_type": screen.mime_type,
                             "data": screen.to_base64(),
                         },
                     },
@@ -548,44 +560,68 @@ def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[st
     return "\n".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
 
 
+_OPENAI_EFFORT_CACHE: dict[str, str | None] = {}
+
+
 def _call_openai_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
-    """Call OpenAI Chat Completions API directly with screenshot + UI tree."""
+    """Call OpenAI Chat Completions API with minimal reasoning effort for fast desktop control."""
     raw_model = config.active_model()
     model = "gpt-6.1-terra" if not raw_model or raw_model == "default" else raw_model
     prompt = _build_user_prompt(user_request, screen, history)
-    body = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{screen.to_base64()}"},
-                    },
-                    {"type": "text", "text": prompt},
-                ],
-            },
-        ],
-    }
-    req = urllib.request.Request(
-        "https://api.openai.com/v1/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
+    base_messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{screen.mime_type};base64,{screen.to_base64()}"},
+                },
+                {"type": "text", "text": prompt},
+            ],
         },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
-        raise RuntimeError(f"OpenAI API HTTP {exc.code}: {detail}") from None
-    except Exception as exc:
-        raise RuntimeError(f"OpenAI API request failed: {exc}") from None
+    ]
+
+    # Try lowest possible reasoning effort first ("none" -> "minimal" -> "low" -> omit), cached per model
+    if model in _OPENAI_EFFORT_CACHE:
+        effort_attempts: list[str | None] = [_OPENAI_EFFORT_CACHE[model]]
+    else:
+        effort_attempts = ["none", "minimal", "low", None]
+    data = None
+    last_err = ""
+    for effort in effort_attempts:
+        body: dict = {
+            "model": model,
+            "messages": base_messages,
+            "max_completion_tokens": 256,
+        }
+        if effort is not None:
+            body["reasoning_effort"] = effort
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                _OPENAI_EFFORT_CACHE[model] = effort
+                break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
+            last_err = f"OpenAI API HTTP {exc.code}: {detail}"
+            if exc.code == 400 and ("reasoning_effort" in detail.lower() or "unsupported" in detail.lower()):
+                continue
+            raise RuntimeError(last_err) from None
+        except Exception as exc:
+            raise RuntimeError(f"OpenAI API request failed: {exc}") from None
+
+    if data is None:
+        raise RuntimeError(last_err or "OpenAI API request failed.")
 
     choices = data.get("choices") or []
     if not choices:

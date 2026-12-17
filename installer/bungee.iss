@@ -1,5 +1,5 @@
 #define MyAppName "Bungee"
-#define MyAppVersion "0.2.6"
+#define MyAppVersion "0.2.7"
 #define MyAppPublisher "Bungee"
 #define MyAppURL "https://github.com/sbhagwani97/bungee"
 #define MyAppExeName "Bungee.exe"

@@ -47,12 +47,14 @@ class ScreenState:
     scale_y: float
     active_window: str = ""
     elements: list[UIElement] = field(default_factory=list)
+    mime_type: str = "image/jpeg"
 
     def to_base64(self) -> str:
         return base64.b64encode(self.png_bytes).decode("ascii")
 
     def save_temp_png(self) -> str:
-        fd, path = tempfile.mkstemp(prefix="bungee_", suffix=".png")
+        suffix = ".jpg" if self.mime_type == "image/jpeg" else ".png"
+        fd, path = tempfile.mkstemp(prefix="bungee_", suffix=suffix)
         with os.fdopen(fd, "wb") as f:
             f.write(self.png_bytes)
         return path
@@ -193,8 +195,8 @@ def _collect_uia_elements(max_elements: int = 60, max_depth: int = 7) -> tuple[s
     return active_title, elements
 
 
-def capture_screen(max_width: int = 1280, include_uia: bool = True) -> ScreenState:
-    """Capture primary monitor screenshot and foreground UI Automation elements."""
+def capture_screen(max_width: int = 1024, include_uia: bool = True) -> ScreenState:
+    """Capture primary monitor screenshot (fast JPEG) and foreground UI Automation elements."""
     enable_dpi_awareness()
     with mss.mss() as sct:
         mon = sct.monitors[1]  # Primary display
@@ -206,12 +208,12 @@ def capture_screen(max_width: int = 1280, include_uia: bool = True) -> ScreenSta
         ratio = max_width / float(screen_w)
         img_w = max_width
         img_h = int(round(screen_h * ratio))
-        img = img.resize((img_w, img_h), Image.Resampling.LANCZOS)
+        img = img.resize((img_w, img_h), Image.Resampling.BILINEAR)
     else:
         img_w, img_h = screen_w, screen_h
 
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    img.save(buf, format="JPEG", quality=82, optimize=True)
 
     active_window, elements = _collect_uia_elements() if include_uia else ("", [])
 
@@ -225,5 +227,6 @@ def capture_screen(max_width: int = 1280, include_uia: bool = True) -> ScreenSta
         scale_y=screen_h / float(img_h),
         active_window=active_window,
         elements=elements,
+        mime_type="image/jpeg",
     )
 

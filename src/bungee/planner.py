@@ -550,7 +550,6 @@ def _call_openai_api(user_request: str, screen: ScreenState, history: list[str],
     prompt = _build_user_prompt(user_request, screen, history)
     body = {
         "model": model,
-        "temperature": 0.1,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {

@@ -225,6 +225,7 @@ class BungeeWebApp:
         self._gen_lock = threading.Lock()
         self._task_gen = 0
         self._active_stop: StopSignal | None = None
+        self.session_history: list[str] = []
         self.recorder = PushToTalkRecorder()
         self.transcriber = LocalTranscriber(model_size=config.whisper_model, language=config.language)
         self.busy_lock = threading.Lock()
@@ -633,6 +634,10 @@ class BungeeWebApp:
         if low in ("/setup", "open setup"):
             self.open_setup()
             return
+        if low in ("/clear", "clear history", "new session", "forget history"):
+            self.session_history.clear()
+            self._push_log("Cleared session history.")
+            return
 
         m = _SWITCH_RE.match(low)
         if m:
@@ -662,6 +667,9 @@ class BungeeWebApp:
                         confirm_fn=self._ask_confirm_from_worker,
                     )
                     self._push_log(f"> {act.raw} -> {status}")
+                self.session_history.append(f'Turn: "{text}" [done] -> ' + "; ".join(a.raw for a in instant))
+                if len(self.session_history) > 12:
+                    del self.session_history[:-12]
                 if not task_stop.is_stopped:
                     self._push_state(statusText="Done", miniStatus="")
                 return
@@ -674,6 +682,7 @@ class BungeeWebApp:
                     stop_signal=task_stop,
                     log=self._push_log,
                     confirm_fn=self._ask_confirm_from_worker,
+                    session_history=self.session_history,
                 )
                 if not task_stop.is_stopped:
                     self._push_state(statusText="Done", miniStatus="")

@@ -24,7 +24,7 @@ class Config:
     dry_run: bool = False              # True = plan and print without clicking/typing
     confirm_risky: bool = True         # Ask before risky clicks/keys/deletes/sends
     speak_replies: bool = False        # Speak "say" / "done" replies using Windows TTS
-    max_steps: int = 5                 # Max observe->plan->act turns per voice request
+    max_steps: int = 10                # Max observe->plan->act turns per voice request
     screenshot_max_width: int = 1024   # Downscale screenshots for fast vision encoding
     timeout_seconds: int = 35          # Planner timeout per turn
 

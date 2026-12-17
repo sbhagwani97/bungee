@@ -183,7 +183,7 @@ def resolve_gemini_api_key(config: Config) -> str | None:
 
 def _call_gemini_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
     """Call Google Gemini REST API directly with screenshot + UI tree (fast, works with free-tier key)."""
-    model = config.active_model() or "gemini-2.5-flash"
+    model = config.active_model() or "gemini-3.5-flash-lite"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     prompt = _build_user_prompt(user_request, screen, history)
     body = {

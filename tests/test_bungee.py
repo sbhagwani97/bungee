@@ -60,7 +60,7 @@ def test_live_backend_switching(monkeypatch):
 
     assert try_handle_meta_command("switch to gemini", cfg) is True
     assert cfg.backend == "gemini"
-    assert cfg.active_model() == "gemini-2.5-flash"
+    assert cfg.active_model() == "gemini-3.5-flash-lite"
 
     assert try_handle_meta_command("/claude haiku", cfg) is True
     assert cfg.backend == "claude"
@@ -68,7 +68,7 @@ def test_live_backend_switching(monkeypatch):
 
     assert try_handle_meta_command("use gemini", cfg) is True
     assert cfg.backend == "gemini"
-    assert cfg.active_model() == "gemini-2.5-flash"
+    assert cfg.active_model() == "gemini-3.5-flash-lite"
 
     assert try_handle_meta_command("/dry-run", cfg) is True
     assert cfg.dry_run is True

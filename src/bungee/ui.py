@@ -93,6 +93,28 @@ def needs_onboarding() -> bool:
     return not bool(load_saved_state().get("onboarding_done", False))
 
 
+def _exclude_bungee_windows_from_capture() -> None:
+    """Use Windows 10/11 WDA_EXCLUDEFROMCAPTURE so Bungee never appears in its own screenshots."""
+    if os.name != "nt":
+        return
+    try:
+        user32 = ctypes.windll.user32
+        WDA_EXCLUDEFROMCAPTURE = 0x00000011
+        my_pid = os.getpid()
+        EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def _cb(hwnd, _lparam):
+            pid = ctypes.c_ulong(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == my_pid and user32.IsWindowVisible(hwnd):
+                user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+            return True
+
+        user32.EnumWindows(EnumWindowsProc(_cb), 0)
+    except Exception:
+        pass
+
+
 def _screen_size() -> tuple[int, int]:
     if os.name == "nt":
         try:
@@ -269,6 +291,7 @@ class BungeeWebApp:
 
     # ---- JS API methods ----
     def on_ready(self) -> None:
+        _exclude_bungee_windows_from_capture()
         self._resize_for_view(self.view_state)
         self._push_state(
             geminiKey=resolve_gemini_api_key(self.config) or "",
@@ -309,6 +332,7 @@ class BungeeWebApp:
     def set_view(self, view: str) -> None:
         self.view_state = view
         self._resize_for_view(view)
+        _exclude_bungee_windows_from_capture()
         self._push_state()
 
     def open_setup(self) -> None:

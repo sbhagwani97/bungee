@@ -89,8 +89,52 @@ _INTERACTIVE_TYPES = {
 }
 
 
+def _find_target_window_control(auto):
+    """Return the foreground app control, skipping Bungee's own overlay window."""
+    fg = auto.GetForegroundControl()
+    my_pid = os.getpid()
+    if fg is not None:
+        try:
+            fg_name = (fg.Name or "").strip().lower()
+            fg_pid = getattr(fg, "ProcessId", None)
+            if fg_pid != my_pid and fg_name != "bungee":
+                return fg
+        except Exception:
+            return fg
+
+    # Foreground is Bungee itself: walk Windows Z-order to find the topmost real app behind it
+    try:
+        user32 = ctypes.windll.user32
+        GW_HWNDNEXT = 2
+        hwnd = user32.GetForegroundWindow()
+        seen = 0
+        while hwnd and seen < 40:
+            hwnd = user32.GetWindow(hwnd, GW_HWNDNEXT)
+            seen += 1
+            if not hwnd or not user32.IsWindowVisible(hwnd):
+                continue
+            pid = ctypes.c_ulong(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == my_pid:
+                continue
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                continue
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+            if not title or title.lower() in ("bungee", "program manager"):
+                continue
+            ctrl = auto.ControlFromHandle(hwnd)
+            if ctrl is not None:
+                return ctrl
+    except Exception:
+        pass
+    return fg
+
+
 def _collect_uia_elements(max_elements: int = 60, max_depth: int = 7) -> tuple[str, list[UIElement]]:
-    """Inspect the foreground Windows app via UI Automation (never reads password values)."""
+    """Inspect the active target Windows app via UI Automation (skipping Bungee itself)."""
     if os.name != "nt":
         return "", []
     try:
@@ -102,7 +146,7 @@ def _collect_uia_elements(max_elements: int = 60, max_depth: int = 7) -> tuple[s
     active_title = ""
     try:
         with auto.UIAutomationInitializerInThread(debug=False):
-            fg = auto.GetForegroundControl()
+            fg = _find_target_window_control(auto)
             if fg is None:
                 return "", []
             active_title = (fg.Name or "").strip()

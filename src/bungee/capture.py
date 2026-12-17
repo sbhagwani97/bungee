@@ -47,12 +47,14 @@ class ScreenState:
     scale_y: float
     active_window: str = ""
     elements: list[UIElement] = field(default_factory=list)
+    mime_type: str = "image/jpeg"
 
     def to_base64(self) -> str:
         return base64.b64encode(self.png_bytes).decode("ascii")
 
     def save_temp_png(self) -> str:
-        fd, path = tempfile.mkstemp(prefix="bungee_", suffix=".png")
+        suffix = ".jpg" if self.mime_type == "image/jpeg" else ".png"
+        fd, path = tempfile.mkstemp(prefix="bungee_", suffix=suffix)
         with os.fdopen(fd, "wb") as f:
             f.write(self.png_bytes)
         return path
@@ -89,8 +91,52 @@ _INTERACTIVE_TYPES = {
 }
 
 
+def _find_target_window_control(auto):
+    """Return the foreground app control, skipping Bungee's own overlay window."""
+    fg = auto.GetForegroundControl()
+    my_pid = os.getpid()
+    if fg is not None:
+        try:
+            fg_name = (fg.Name or "").strip().lower()
+            fg_pid = getattr(fg, "ProcessId", None)
+            if fg_pid != my_pid and fg_name != "bungee":
+                return fg
+        except Exception:
+            return fg
+
+    # Foreground is Bungee itself: walk Windows Z-order to find the topmost real app behind it
+    try:
+        user32 = ctypes.windll.user32
+        GW_HWNDNEXT = 2
+        hwnd = user32.GetForegroundWindow()
+        seen = 0
+        while hwnd and seen < 40:
+            hwnd = user32.GetWindow(hwnd, GW_HWNDNEXT)
+            seen += 1
+            if not hwnd or not user32.IsWindowVisible(hwnd):
+                continue
+            pid = ctypes.c_ulong(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == my_pid:
+                continue
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                continue
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+            if not title or title.lower() in ("bungee", "program manager"):
+                continue
+            ctrl = auto.ControlFromHandle(hwnd)
+            if ctrl is not None:
+                return ctrl
+    except Exception:
+        pass
+    return fg
+
+
 def _collect_uia_elements(max_elements: int = 60, max_depth: int = 7) -> tuple[str, list[UIElement]]:
-    """Inspect the foreground Windows app via UI Automation (never reads password values)."""
+    """Inspect the active target Windows app via UI Automation (skipping Bungee itself)."""
     if os.name != "nt":
         return "", []
     try:
@@ -102,7 +148,7 @@ def _collect_uia_elements(max_elements: int = 60, max_depth: int = 7) -> tuple[s
     active_title = ""
     try:
         with auto.UIAutomationInitializerInThread(debug=False):
-            fg = auto.GetForegroundControl()
+            fg = _find_target_window_control(auto)
             if fg is None:
                 return "", []
             active_title = (fg.Name or "").strip()
@@ -149,8 +195,8 @@ def _collect_uia_elements(max_elements: int = 60, max_depth: int = 7) -> tuple[s
     return active_title, elements
 
 
-def capture_screen(max_width: int = 1280, include_uia: bool = True) -> ScreenState:
-    """Capture primary monitor screenshot and foreground UI Automation elements."""
+def capture_screen(max_width: int = 1024, include_uia: bool = True) -> ScreenState:
+    """Capture primary monitor screenshot (fast JPEG) and foreground UI Automation elements."""
     enable_dpi_awareness()
     with mss.mss() as sct:
         mon = sct.monitors[1]  # Primary display
@@ -162,12 +208,12 @@ def capture_screen(max_width: int = 1280, include_uia: bool = True) -> ScreenSta
         ratio = max_width / float(screen_w)
         img_w = max_width
         img_h = int(round(screen_h * ratio))
-        img = img.resize((img_w, img_h), Image.Resampling.LANCZOS)
+        img = img.resize((img_w, img_h), Image.Resampling.BILINEAR)
     else:
         img_w, img_h = screen_w, screen_h
 
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    img.save(buf, format="JPEG", quality=82, optimize=True)
 
     active_window, elements = _collect_uia_elements() if include_uia else ("", [])
 
@@ -181,5 +227,6 @@ def capture_screen(max_width: int = 1280, include_uia: bool = True) -> ScreenSta
         scale_y=screen_h / float(img_h),
         active_window=active_window,
         elements=elements,
+        mime_type="image/jpeg",
     )
 

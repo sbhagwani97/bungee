@@ -93,6 +93,50 @@ def needs_onboarding() -> bool:
     return not bool(load_saved_state().get("onboarding_done", False))
 
 
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+def _style_bungee_windows(pill: bool = False) -> None:
+    """Apply WDA_EXCLUDEFROMCAPTURE + Windows 11 rounded corners / true pill region to Bungee windows."""
+    if os.name != "nt":
+        return
+    try:
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        dwmapi = ctypes.windll.dwmapi
+        WDA_EXCLUDEFROMCAPTURE = 0x00000011
+        DWMWA_WINDOW_CORNER_PREFERENCE = 33
+        DWMWCP_ROUND = ctypes.c_int(2)
+        my_pid = os.getpid()
+        EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def _cb(hwnd, _lparam):
+            pid = ctypes.c_ulong(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == my_pid and user32.IsWindowVisible(hwnd):
+                user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+                try:
+                    dwmapi.DwmSetWindowAttribute(
+                        hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(DWMWCP_ROUND), ctypes.sizeof(DWMWCP_ROUND)
+                    )
+                except Exception:
+                    pass
+                rect = _RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    rw = max(1, rect.right - rect.left)
+                    rh = max(1, rect.bottom - rect.top)
+                    diam = rh if pill else min(48, rh)
+                    rgn = gdi32.CreateRoundRectRgn(0, 0, rw + 1, rh + 1, diam, diam)
+                    if rgn:
+                        user32.SetWindowRgn(hwnd, rgn, True)
+            return True
+
+        user32.EnumWindows(EnumWindowsProc(_cb), 0)
+    except Exception:
+        pass
+
+
 def _screen_size() -> tuple[int, int]:
     if os.name == "nt":
         try:
@@ -151,6 +195,12 @@ class _JsBridge:
     def ptt_stop(self) -> None:
         self._app.ptt_stop()
 
+    def toggle_mic(self) -> None:
+        self._app.toggle_mic()
+
+    def cancel_mic(self) -> None:
+        self._app.cancel_mic()
+
     def submit_text(self, text: str) -> None:
         self._app.submit_text(text)
 
@@ -172,6 +222,10 @@ class BungeeWebApp:
         self.config = config
         self.theme_name = theme if theme in ("daylight", "twilight") else "daylight"
         self.stop_signal = StopSignal()
+        self._gen_lock = threading.Lock()
+        self._task_gen = 0
+        self._active_stop: StopSignal | None = None
+        self.session_history: list[str] = []
         self.recorder = PushToTalkRecorder()
         self.transcriber = LocalTranscriber(model_size=config.whisper_model, language=config.language)
         self.busy_lock = threading.Lock()
@@ -209,6 +263,7 @@ class BungeeWebApp:
 
         show_wizard = (force_setup or needs_onboarding()) and not skip_setup
         self.view_state = "wizard" if show_wizard else "idle"
+        self._stay_mini = False
 
         self.hotkeys = HotkeyController(
             self.config.hotkey,
@@ -264,6 +319,7 @@ class BungeeWebApp:
     # ---- JS API methods ----
     def on_ready(self) -> None:
         self._resize_for_view(self.view_state)
+        _style_bungee_windows(pill=self.view_state in ("idle", "mini"))
         self._push_state(
             geminiKey=resolve_gemini_api_key(self.config) or "",
             anthropicKey=resolve_anthropic_api_key(self.config) or "",
@@ -301,8 +357,13 @@ class BungeeWebApp:
             self._push_log(f"Whisper error: {exc}")
 
     def set_view(self, view: str) -> None:
+        if view == "mini":
+            self._stay_mini = True
+        elif view in ("idle", "wizard"):
+            self._stay_mini = False
         self.view_state = view
         self._resize_for_view(view)
+        _style_bungee_windows(pill=view in ("idle", "mini"))
         self._push_state()
 
     def open_setup(self) -> None:
@@ -458,31 +519,75 @@ class BungeeWebApp:
         save_state({"theme": self.theme_name})
         self._push_state()
 
+    def toggle_mic(self) -> None:
+        if self.view_state == "wizard":
+            return
+        if self.recorder.is_recording:
+            self.ptt_stop()
+        else:
+            self.ptt_start()
+
+    def cancel_mic(self) -> None:
+        self.recorder.stop()
+        if self.view_state == "listening":
+            self.set_view("mini" if self._stay_mini else "idle")
+        elif self._stay_mini:
+            self._push_state(miniStatus="")
+
+    def _interrupt_active_task(self, reason: str | None = None) -> int:
+        """Immediately stop any running task and advance the generation counter."""
+        with self._gen_lock:
+            self._task_gen += 1
+            gen = self._task_gen
+            prev = self._active_stop
+            self.stop_signal.trigger()
+            if prev is not None:
+                prev.trigger()
+        self.resolve_confirm(False)
+        if reason:
+            self._push_log(reason)
+        return gen
+
     def ptt_start(self) -> None:
         if self.view_state == "wizard":
             return
+        # Barge-in: speaking mid-task immediately stops whatever Bungee is currently doing
+        if self.busy_lock.locked():
+            self._interrupt_active_task("Interrupted current task — listening to new instruction...")
         if self.recorder.start():
-            self.set_view("listening")
+            if self._stay_mini:
+                self._push_state(miniStatus="Listening...")
+            else:
+                self.set_view("listening")
 
     def ptt_stop(self) -> None:
         audio = self.recorder.stop()
         if audio.size == 0:
-            if self.view_state == "listening":
+            if self._stay_mini:
+                self._push_state(miniStatus="")
+            elif self.view_state == "listening":
                 self.set_view("idle")
             return
-        self.set_view("acting")
-        self._push_state(statusText="Transcribing...")
+        gen = self._interrupt_active_task()
+        if self._stay_mini:
+            self._push_state(miniStatus="Transcribing...")
+        else:
+            self.set_view("acting")
+            self._push_state(statusText="Transcribing...")
 
         def _worker() -> None:
             t0 = time.perf_counter()
             transcript = self.transcriber.transcribe(audio)
             ms = int((time.perf_counter() - t0) * 1000)
+            with self._gen_lock:
+                if gen != self._task_gen:
+                    return
             if not transcript:
                 self._push_log("(no speech detected)")
-                self._push_state(statusText="Ready")
+                self._push_state(statusText="Ready", miniStatus="")
                 return
             self._push_log(f"Heard ({ms} ms): {transcript}")
-            self._run_text_in_worker(transcript)
+            self._run_text_in_worker(transcript, gen=gen)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -490,14 +595,14 @@ class BungeeWebApp:
         clean = text.strip()
         if not clean:
             return
+        was_busy = self.busy_lock.locked()
+        gen = self._interrupt_active_task("Switching to latest instruction..." if was_busy else None)
         self._push_log(f"You: {clean}")
-        threading.Thread(target=self._run_text_in_worker, args=(clean,), daemon=True).start()
+        threading.Thread(target=self._run_text_in_worker, args=(clean, gen), daemon=True).start()
 
     def emergency_stop(self) -> None:
-        self.stop_signal.trigger()
-        self.resolve_confirm(False)
-        self._push_state(statusText="Stopped (Esc x2)")
-        self._push_log("Emergency stop triggered.")
+        self._interrupt_active_task("Emergency stop triggered.")
+        self._push_state(statusText="Stopped (Esc x2)", miniStatus="")
 
     def resolve_confirm(self, approved: bool) -> None:
         if self._pending_confirm is not None:
@@ -505,7 +610,7 @@ class BungeeWebApp:
             self._pending_confirm = None
             result["ok"] = bool(approved)
             done.set()
-            self.set_view("acting")
+            self.set_view("mini" if self._stay_mini else "acting")
 
     def _ask_confirm_from_worker(self, reason: str, action) -> bool:
         done = threading.Event()
@@ -513,11 +618,12 @@ class BungeeWebApp:
         self._pending_confirm = (done, result)
         self.view_state = "safety"
         self._resize_for_view("safety")
+        _style_bungee_windows(pill=False)
         self._push_state(safetyText=f"{reason} — Action: {action.raw}")
         done.wait()
         return result["ok"]
 
-    def _run_text_in_worker(self, text: str) -> None:
+    def _run_text_in_worker(self, text: str, gen: int | None = None) -> None:
         low = text.strip().lower().rstrip(".!?")
         if low in ("/twilight", "twilight mode", "dark mode"):
             self.toggle_theme("twilight")
@@ -528,6 +634,10 @@ class BungeeWebApp:
         if low in ("/setup", "open setup"):
             self.open_setup()
             return
+        if low in ("/clear", "clear history", "new session", "forget history"):
+            self.session_history.clear()
+            self._push_log("Cleared session history.")
+            return
 
         m = _SWITCH_RE.match(low)
         if m:
@@ -535,11 +645,17 @@ class BungeeWebApp:
             return
 
         with self.busy_lock:
-            self.stop_signal.reset()
-            self.set_view("acting")
+            with self._gen_lock:
+                if gen is not None and gen != self._task_gen:
+                    return
+                task_stop = StopSignal()
+                self._active_stop = task_stop
+                self.stop_signal = task_stop
+            if not self._stay_mini:
+                self.set_view("acting")
             instant = match_instant_command(text)
             if instant is not None:
-                self._push_state(statusText="Instant action")
+                self._push_state(statusText="Instant action", miniStatus="Acting...")
                 for act in instant:
                     _, status = execute_action(
                         act,
@@ -547,27 +663,33 @@ class BungeeWebApp:
                         dry_run=self.config.dry_run,
                         confirm_risky=self.config.confirm_risky,
                         speak_replies=self.config.speak_replies,
-                        stop_signal=self.stop_signal,
+                        stop_signal=task_stop,
                         confirm_fn=self._ask_confirm_from_worker,
                     )
                     self._push_log(f"> {act.raw} -> {status}")
-                self._push_state(statusText="Done")
+                self.session_history.append(f'Turn: "{text}" [done] -> ' + "; ".join(a.raw for a in instant))
+                if len(self.session_history) > 12:
+                    del self.session_history[:-12]
+                if not task_stop.is_stopped:
+                    self._push_state(statusText="Done", miniStatus="")
                 return
 
-            self._push_state(statusText=f"Planning via {self.config.backend}...")
+            self._push_state(statusText=f"Planning via {self.config.backend}...", miniStatus="Thinking...")
             try:
                 run_agent_task(
                     text,
                     self.config,
-                    stop_signal=self.stop_signal,
+                    stop_signal=task_stop,
                     log=self._push_log,
                     confirm_fn=self._ask_confirm_from_worker,
+                    session_history=self.session_history,
                 )
-                if not self.stop_signal.is_stopped:
-                    self._push_state(statusText="Done")
+                if not task_stop.is_stopped:
+                    self._push_state(statusText="Done", miniStatus="")
             except Exception as exc:
-                self._push_log(f"Error: {exc}")
-                self._push_state(statusText="Error")
+                if not task_stop.is_stopped:
+                    self._push_log(f"Error: {exc}")
+                    self._push_state(statusText="Error", miniStatus="")
 
     def quit_app(self) -> None:
         self.stop_signal.trigger()

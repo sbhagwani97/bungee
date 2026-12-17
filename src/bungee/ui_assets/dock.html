@@ -111,11 +111,14 @@
       width: 100%;
       height: 100%;
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
+      border: 1.5px solid var(--border);
+      border-radius: 22px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
+    }
+    .shell.pill {
+      border-radius: 999px;
     }
 
     /* ---- DOCK BAR ---- */
@@ -436,7 +439,7 @@
   </style>
 </head>
 <body>
-  <div class="shell">
+  <div id="shell" class="shell pill">
 
     <!-- ============ 1. MINI TUCKED PILL ============ -->
     <div id="miniView" class="mini-pill hidden" onclick="setView('idle')">
@@ -448,7 +451,7 @@
       </div>
       <span class="brand-wordmark" style="font-size:13px;">bungee</span>
       <span id="miniBadge" class="seg-btn active-gem" style="padding:2px 8px;font-size:11px;">Gemini</span>
-      <span class="mono-hint">Ctrl+Space</span>
+      <span id="miniHint" class="mono-hint">Ctrl+Space</span>
     </div>
 
     <!-- ============ 2. FULL BRANDED DOCK ============ -->
@@ -467,9 +470,9 @@
           <span class="brand-wordmark">bungee</span>
         </div>
 
-        <!-- Circular Mic Button -->
-        <button id="micBtn" class="mic-btn" title="Hold to talk (Ctrl+Space)"
-                onmousedown="apiCall('ptt_start')" onmouseup="apiCall('ptt_stop')">
+        <!-- Circular Mic Button (click to start / click again to send) -->
+        <button id="micBtn" class="mic-btn" title="Click to talk (or hold Ctrl+Space)"
+                onclick="apiCall('toggle_mic')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
             <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2"/>
             <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -533,7 +536,10 @@
         <div id="viewListening" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
           <div class="row-between">
             <span style="font-size:12.5px;font-weight:600;">Listening with local Whisper...</span>
-            <span class="mono-hint">release Ctrl+Space to run</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="btn-secondary" style="padding:3px 10px;font-size:11.5px;" onclick="apiCall('cancel_mic')">Cancel</button>
+              <button class="btn-primary" style="padding:3px 11px;font-size:11.5px;" onclick="apiCall('ptt_stop')">Done &amp; Send</button>
+            </div>
           </div>
           <svg width="100%" height="28" viewBox="0 0 580 28" fill="none">
             <path id="cordPath" class="cord-wave" d="M 0 14 Q 72 2, 145 14 T 290 14 T 435 14 T 580 14" stroke="#0E7490" stroke-width="2.2" stroke-linecap="round"/>
@@ -753,6 +759,9 @@
       if (s.dryRun !== undefined) ui.dryRun = s.dryRun;
       if (s.theme !== undefined) ui.theme = s.theme;
       if (s.statusText !== undefined) document.getElementById("actStatus").textContent = s.statusText;
+      if (s.miniStatus !== undefined) {
+        document.getElementById("miniHint").textContent = s.miniStatus || "Ctrl+Space";
+      }
       if (s.safetyText !== undefined) document.getElementById("safetyDesc").textContent = s.safetyText;
       if (s.hwMic !== undefined) document.getElementById("hwMic").textContent = s.hwMic;
       if (s.hwScreen !== undefined) document.getElementById("hwScreen").textContent = s.hwScreen;
@@ -787,6 +796,7 @@
 
     function render() {
       document.documentElement.classList.toggle("twilight", ui.theme === "twilight");
+      document.getElementById("shell").classList.toggle("pill", ui.view === "idle" || ui.view === "mini");
       document.getElementById("iconSun").classList.toggle("hidden", ui.theme === "twilight");
       document.getElementById("iconMoon").classList.toggle("hidden", ui.theme !== "twilight");
 

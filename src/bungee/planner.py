@@ -14,32 +14,40 @@ from .config import Config
 from .executor import execute_action
 from .safety import StopSignal
 
-SYSTEM_PROMPT = """You are BUNGEE, a fast, precise Windows desktop control planner.
-You see the user's current screen image and a list of numbered UI Automation elements (#1, #2, ...) from the active window.
-Output ONLY action lines, one command per line. Do NOT output markdown fences, explanations, or prose outside commands.
+SYSTEM_PROMPT = """You are BUNGEE, a strict, action-oriented Windows desktop automation planner.
+You receive the user's request, the current screenshot, and numbered UI Automation elements (#1, #2, ...) from the active target window.
+Output ONLY valid action lines, one command per line. NEVER output markdown fences, commentary, or explanations outside commands.
 
 Available commands:
-- click #N                     (preferred when a matching UI element #N exists)
+- click #N                      (preferred when a matching UI element #N exists)
 - click X Y [left|right|middle] (image pixel coordinates when no #N matches)
 - double #N  |  double X Y
 - rightclick #N  |  rightclick X Y
 - move X Y
 - drag X1 Y1 X2 Y2
 - scroll [X Y] up|down|left|right [AMOUNT]
-- type #N "text"               (click element #N then type text)
-- type "text"                  (type at current focus)
-- press KEY[+KEY]              (e.g. press enter, press ctrl+l, press alt+tab, press win)
-- open "app or url"            (e.g. open "chrome", open "notepad", open "https://youtube.com")
-- wait MS                      (e.g. wait 800 after opening an app or loading a page)
-- say "short spoken answer"    (use for questions or brief status updates)
-- done "short summary"         (emit when the user's goal is complete)
+- type #N "text"                (click element #N then type text)
+- type "text"                   (type at current focus)
+- press KEY[+KEY]               (e.g. press enter, press ctrl+l, press alt+tab, press win)
+- open "app or url"             (e.g. open "chrome", open "notepad", open "https://youtube.com")
+- wait MS                       (e.g. wait 700 after opening an app or loading a page)
+- say "short answer"            (ONLY for pure questions where no desktop action was requested)
+- done "short verified summary" (ONLY after you visually confirm the goal succeeded on screen)
 
-Rules:
-1. Prefer `click #N` or `type #N "text"` over raw X Y coordinates whenever the element is listed.
-2. When using X Y coordinates, use the pixel coordinates of the provided screenshot image (width x height given in the prompt).
-3. You may emit 1-4 actions per turn (e.g., `open "notepad"`, `wait 800`, then let the next turn inspect the new screen).
-4. If the screen needs to update before you can see the next element (e.g., after clicking a menu or opening an app), end the turn WITHOUT `done` so you get a fresh screenshot.
-5. Emit `done "summary"` as soon as the task is finished or if you just answered a question with `say`.
+STRICT EXECUTION RULES (NEVER VIOLATE):
+1. ACT, DO NOT CHAT: Whenever the user asks to type, reply, message, search, click, open, scroll, or interact with any app, you MUST emit real desktop actions (`click`, `type`, `press`, `open`). NEVER respond with only `say` + `done`.
+2. COMPLETE THE FULL INTENT:
+   - To type into a chat/search/input box: first `click` directly inside the visible text input area (prefer `#N` if listed, otherwise exact center X Y of the input box), then `type "exact text"`.
+   - If the user asked to search, send, reply, or message someone (or says "and send" / "and submit"), also emit `press enter` (or click the Send/Search button) right after `type`.
+3. VERIFY VISUALLY BEFORE `done`:
+   - NEVER emit `done` on the same turn that you `click`, `type`, or `open` unless it is a trivial one-shot command. End the turn WITHOUT `done` so you receive a fresh screenshot on the next turn.
+   - On the next turn, INSPECT THE NEW SCREENSHOT carefully. Did the text actually appear in the box? Did the page/app actually change?
+   - If the previous `click` or `type` had NO visible effect on the screenshot, DO NOT emit `done`! Retry by clicking a better coordinate (or using `click X Y` directly on the input box interior) and typing again.
+4. NEVER HALLUCINATE SUCCESS: Never claim you typed, clicked, or sent something unless you can literally see the result in the latest screenshot.
+5. NO WAIT LOOPS & NO REPEATING FAILED CLICKS:
+   - NEVER output a standalone `wait` turn if you already waited on the previous turn. Only use `wait` right after `open` or a navigation click in the SAME turn.
+   - If clicking a coordinate did not change the screen, NEVER click the exact same X Y again — pick a different element, scroll, or use a keyboard shortcut (`ctrl+l`, `tab`, `open "url"`).
+6. COORDINATE PRECISION: Image X Y coordinates are in the downscaled screenshot's pixel dimensions (given in the prompt). Always aim for the exact center of the target input field or button.
 """
 
 
@@ -48,15 +56,18 @@ def _build_user_prompt(
     screen: ScreenState,
     history: list[str],
     screenshot_path: str | None = None,
+    session_history: list[str] | None = None,
 ) -> str:
-    hist_block = "\n".join(f"- {h}" for h in history[-12:]) if history else "(none yet)"
+    session_block = "\n".join(session_history[-8:]) if session_history else "(new session)"
+    hist_block = "\n".join(f"- {h}" for h in history[-15:]) if history else "(none yet)"
     path_note = f"\nScreenshot file path (inspect with Read tool): {screenshot_path}\n" if screenshot_path else ""
     return (
-        f"User voice request: {user_request}\n"
+        f"Recent session history (prior voice turns):\n{session_block}\n\n"
+        f"Current user voice request: {user_request}\n"
         f"Active window: {screen.active_window or '(unknown)'}\n"
         f"Screenshot image size: {screen.image_width}x{screen.image_height}\n"
         f"{path_note}"
-        f"Actions already taken this request:\n{hist_block}\n\n"
+        f"Actions already taken for THIS request:\n{hist_block}\n\n"
         f"Interactive UI elements in active window:\n{screen.format_elements_prompt()}\n\n"
         "Respond with ONLY the next action line(s)."
     )
@@ -94,7 +105,7 @@ def _call_claude_stream_json(prompt: str, screen: ScreenState, config: Config) -
                     "type": "image",
                     "source": {
                         "type": "base64",
-                        "media_type": "image/png",
+                        "media_type": screen.mime_type,
                         "data": screen.to_base64(),
                     },
                 },
@@ -117,7 +128,13 @@ def _call_claude_stream_json(prompt: str, screen: ScreenState, config: Config) -
     return proc.stdout.strip()
 
 
-def _call_claude_read_fallback(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
+def _call_claude_read_fallback(
+    user_request: str,
+    screen: ScreenState,
+    history: list[str],
+    config: Config,
+    session_history: list[str] | None = None,
+) -> str:
     """Fallback: save temp PNG and allow Claude Code only the Read tool to inspect it."""
     claude_bin = shutil.which("claude")
     if not claude_bin:
@@ -125,7 +142,9 @@ def _call_claude_read_fallback(user_request: str, screen: ScreenState, history: 
 
     img_path = screen.save_temp_png()
     try:
-        prompt = _build_user_prompt(user_request, screen, history, screenshot_path=img_path)
+        prompt = _build_user_prompt(
+            user_request, screen, history, screenshot_path=img_path, session_history=session_history
+        )
         cmd = [
             claude_bin,
             "-p",
@@ -180,8 +199,14 @@ _DEFAULT_CLAUDE_MODELS = [
 
 _DEFAULT_OPENAI_MODELS = [
     "default",
+    "gpt-6.1-terra",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra",
+    "gpt-6-luna",
     "gpt-5.4",
     "gpt-5.3-codex",
+    "gpt-5.2-codex",
+    "gpt-5-codex",
     "o4-mini",
 ]
 
@@ -221,13 +246,44 @@ def list_ollama_models(config: Config) -> list[str]:
         return []
 
 
+def list_openai_models(config: Config) -> list[str]:
+    """Return latest OpenAI models, live-fetching from /v1/models when OPENAI_API_KEY is set."""
+    api_key = resolve_openai_api_key(config)
+    if not api_key:
+        return list(_DEFAULT_OPENAI_MODELS)
+    try:
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        skip_tokens = ("whisper", "tts", "dall-e", "image", "embed", "moderation", "audio", "transcribe", "realtime", "babbage", "davinci")
+        live = [
+            str(m.get("id", "")).strip()
+            for m in data.get("data", [])
+            if m.get("id")
+            and str(m.get("id", "")).lower().startswith(("gpt-", "o1", "o3", "o4", "chatgpt-"))
+            and not any(t in str(m.get("id", "")).lower() for t in skip_tokens)
+        ]
+        if not live:
+            return list(_DEFAULT_OPENAI_MODELS)
+        ordered = ["default"] + [m for m in _DEFAULT_OPENAI_MODELS if m != "default" and m in live]
+        for m in sorted(live, reverse=True):
+            if m not in ordered:
+                ordered.append(m)
+        return ordered
+    except Exception:
+        return list(_DEFAULT_OPENAI_MODELS)
+
+
 def list_available_models(backend: str, config: Config) -> list[str]:
     """Return latest usable vision/planning models for the chosen backend."""
     b = backend.lower()
     if b == "claude":
         return list(_DEFAULT_CLAUDE_MODELS)
     if b in ("openai", "codex", "chatgpt"):
-        return list(_DEFAULT_OPENAI_MODELS)
+        return list_openai_models(config)
     if b == "ollama":
         return list_ollama_models(config)
     if b != "gemini":
@@ -294,43 +350,61 @@ def resolve_openai_api_key(config: Config) -> str | None:
     return _resolve_saved_key("openai_api_key", config.openai_api_key, ("OPENAI_API_KEY",))
 
 
-def _call_gemini_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
-    """Call Google Gemini REST API directly with screenshot + UI tree (fast, works with free-tier key)."""
+def _call_gemini_api(
+    user_request: str,
+    screen: ScreenState,
+    history: list[str],
+    config: Config,
+    api_key: str,
+    session_history: list[str] | None = None,
+) -> str:
+    """Call Google Gemini REST API directly with thinking disabled for low latency."""
     model = config.active_model() or "gemini-3.5-flash-lite"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    prompt = _build_user_prompt(user_request, screen, history)
-    body = {
+    prompt = _build_user_prompt(user_request, screen, history, session_history=session_history)
+    base_body = {
         "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": [
             {
                 "role": "user",
                 "parts": [
-                    {"inline_data": {"mime_type": "image/png", "data": screen.to_base64()}},
+                    {"inline_data": {"mime_type": screen.mime_type, "data": screen.to_base64()}},
                     {"text": prompt},
                 ],
             }
         ],
-        "generationConfig": {"temperature": 0.1},
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300]
-        # Never echo keys in error text
-        detail = detail.replace(api_key, "***")
-        raise RuntimeError(f"Gemini API HTTP {exc.code}: {detail}") from None
-    except Exception as exc:
-        raise RuntimeError(f"Gemini API request failed: {exc}") from None
+
+    # Try with thinkingBudget=0 first for fastest response; fall back if a model disallows budget 0
+    gen_configs = [
+        {"temperature": 0.1, "maxOutputTokens": 256, "thinkingConfig": {"thinkingBudget": 0}},
+        {"temperature": 0.1, "maxOutputTokens": 256},
+    ]
+    data = None
+    last_err = ""
+    for gcfg in gen_configs:
+        body = {**base_body, "generationConfig": gcfg}
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
+            last_err = f"Gemini API HTTP {exc.code}: {detail}"
+            if exc.code == 400 and "thinking" in detail.lower():
+                continue
+            raise RuntimeError(last_err) from None
+        except Exception as exc:
+            raise RuntimeError(f"Gemini API request failed: {exc}") from None
+
+    if data is None:
+        raise RuntimeError(last_err or "Gemini API request failed.")
 
     candidates = data.get("candidates") or []
     if not candidates:
@@ -339,7 +413,13 @@ def _call_gemini_api(user_request: str, screen: ScreenState, history: list[str],
     return "\n".join(str(p.get("text", "")) for p in parts if p.get("text")).strip()
 
 
-def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
+def _call_gemini_cli(
+    user_request: str,
+    screen: ScreenState,
+    history: list[str],
+    config: Config,
+    session_history: list[str] | None = None,
+) -> str:
     gemini_bin = shutil.which("gemini.cmd") or shutil.which("gemini")
     if not gemini_bin:
         raise RuntimeError("`gemini` CLI not found on PATH. Install @google/gemini-cli and sign in with your Google account.")
@@ -350,7 +430,7 @@ def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str],
         prompt = (
             f"@{img_path}\n\n"
             f"{SYSTEM_PROMPT}\n\n"
-            + _build_user_prompt(user_request, screen, history)
+            + _build_user_prompt(user_request, screen, history, session_history=session_history)
         )
         cmd = [gemini_bin, "-p", prompt, "--output-format", "text", "--approval-mode", "plan", "--skip-trust"]
         model = config.active_model()
@@ -374,7 +454,13 @@ def _call_gemini_cli(user_request: str, screen: ScreenState, history: list[str],
             pass
 
 
-def _call_codex_cli(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
+def _call_codex_cli(
+    user_request: str,
+    screen: ScreenState,
+    history: list[str],
+    config: Config,
+    session_history: list[str] | None = None,
+) -> str:
     codex_bin = shutil.which("codex.cmd") or shutil.which("codex")
     if not codex_bin:
         raise RuntimeError(
@@ -383,7 +469,7 @@ def _call_codex_cli(user_request: str, screen: ScreenState, history: list[str], 
 
     img_path = screen.save_temp_png()
     try:
-        prompt = f"{SYSTEM_PROMPT}\n\n" + _build_user_prompt(user_request, screen, history)
+        prompt = f"{SYSTEM_PROMPT}\n\n" + _build_user_prompt(user_request, screen, history, session_history=session_history)
         cmd = [codex_bin, "exec", "--sandbox", "read-only", "-i", img_path]
         model = config.active_model()
         if model and model != "default":
@@ -407,7 +493,13 @@ def _call_codex_cli(user_request: str, screen: ScreenState, history: list[str], 
             pass
 
 
-def _call_ollama_api(user_request: str, screen: ScreenState, history: list[str], config: Config) -> str:
+def _call_ollama_api(
+    user_request: str,
+    screen: ScreenState,
+    history: list[str],
+    config: Config,
+    session_history: list[str] | None = None,
+) -> str:
     """Call local Ollama /api/chat with screenshot + UI tree (100% local, zero cloud data)."""
     base_url = resolve_ollama_url(config)
     model = config.active_model()
@@ -419,11 +511,12 @@ def _call_ollama_api(user_request: str, screen: ScreenState, history: list[str],
             )
         model = detected[0]
 
-    prompt = _build_user_prompt(user_request, screen, history)
+    prompt = _build_user_prompt(user_request, screen, history, session_history=session_history)
     body = {
         "model": model,
         "stream": False,
-        "options": {"temperature": 0.1},
+        "think": False,
+        "options": {"temperature": 0.1, "num_predict": 256},
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -452,7 +545,14 @@ def _call_ollama_api(user_request: str, screen: ScreenState, history: list[str],
     return str(msg.get("content", "")).strip()
 
 
-def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
+def _call_anthropic_api(
+    user_request: str,
+    screen: ScreenState,
+    history: list[str],
+    config: Config,
+    api_key: str,
+    session_history: list[str] | None = None,
+) -> str:
     """Call Anthropic Messages API directly with screenshot + UI tree."""
     alias_map = {
         "sonnet": "claude-sonnet-4-5",
@@ -461,10 +561,10 @@ def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[st
     }
     raw_model = config.active_model() or "sonnet"
     model = alias_map.get(raw_model, raw_model)
-    prompt = _build_user_prompt(user_request, screen, history)
+    prompt = _build_user_prompt(user_request, screen, history, session_history=session_history)
     body = {
         "model": model,
-        "max_tokens": 512,
+        "max_tokens": 256,
         "system": SYSTEM_PROMPT,
         "messages": [
             {
@@ -474,7 +574,7 @@ def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[st
                         "type": "image",
                         "source": {
                             "type": "base64",
-                            "media_type": "image/png",
+                            "media_type": screen.mime_type,
                             "data": screen.to_base64(),
                         },
                     },
@@ -506,45 +606,75 @@ def _call_anthropic_api(user_request: str, screen: ScreenState, history: list[st
     return "\n".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
 
 
-def _call_openai_api(user_request: str, screen: ScreenState, history: list[str], config: Config, api_key: str) -> str:
-    """Call OpenAI Chat Completions API directly with screenshot + UI tree."""
+_OPENAI_EFFORT_CACHE: dict[str, str | None] = {}
+
+
+def _call_openai_api(
+    user_request: str,
+    screen: ScreenState,
+    history: list[str],
+    config: Config,
+    api_key: str,
+    session_history: list[str] | None = None,
+) -> str:
+    """Call OpenAI Chat Completions API with minimal reasoning effort for fast desktop control."""
     raw_model = config.active_model()
-    model = "gpt-4.1-mini" if not raw_model or raw_model == "default" else raw_model
-    prompt = _build_user_prompt(user_request, screen, history)
-    body = {
-        "model": model,
-        "temperature": 0.1,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{screen.to_base64()}"},
-                    },
-                    {"type": "text", "text": prompt},
-                ],
-            },
-        ],
-    }
-    req = urllib.request.Request(
-        "https://api.openai.com/v1/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
+    model = "gpt-6.1-terra" if not raw_model or raw_model == "default" else raw_model
+    prompt = _build_user_prompt(user_request, screen, history, session_history=session_history)
+    base_messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{screen.mime_type};base64,{screen.to_base64()}"},
+                },
+                {"type": "text", "text": prompt},
+            ],
         },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
-        raise RuntimeError(f"OpenAI API HTTP {exc.code}: {detail}") from None
-    except Exception as exc:
-        raise RuntimeError(f"OpenAI API request failed: {exc}") from None
+    ]
+
+    # Try lowest possible reasoning effort first ("none" -> "minimal" -> "low" -> omit), cached per model
+    if model in _OPENAI_EFFORT_CACHE:
+        effort_attempts: list[str | None] = [_OPENAI_EFFORT_CACHE[model]]
+    else:
+        effort_attempts = ["none", "minimal", "low", None]
+    data = None
+    last_err = ""
+    for effort in effort_attempts:
+        body: dict = {
+            "model": model,
+            "messages": base_messages,
+            "max_completion_tokens": 256,
+        }
+        if effort is not None:
+            body["reasoning_effort"] = effort
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=config.timeout_seconds) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                _OPENAI_EFFORT_CACHE[model] = effort
+                break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300].replace(api_key, "***")
+            last_err = f"OpenAI API HTTP {exc.code}: {detail}"
+            if exc.code == 400 and ("reasoning_effort" in detail.lower() or "unsupported" in detail.lower()):
+                continue
+            raise RuntimeError(last_err) from None
+        except Exception as exc:
+            raise RuntimeError(f"OpenAI API request failed: {exc}") from None
+
+    if data is None:
+        raise RuntimeError(last_err or "OpenAI API request failed.")
 
     choices = data.get("choices") or []
     if not choices:
@@ -557,47 +687,48 @@ def plan_next_actions(
     screen: ScreenState,
     history: list[str],
     config: Config,
+    session_history: list[str] | None = None,
 ) -> tuple[list[Action], str]:
     """Ask the configured backend for the next action(s)."""
     backend = config.backend.lower()
     if backend == "claude":
         api_key = resolve_anthropic_api_key(config)
         if config.claude_auth == "api_key" and api_key:
-            raw = _call_anthropic_api(user_request, screen, history, config, api_key)
+            raw = _call_anthropic_api(user_request, screen, history, config, api_key, session_history=session_history)
         elif shutil.which("claude.cmd") or shutil.which("claude"):
-            prompt = _build_user_prompt(user_request, screen, history)
+            prompt = _build_user_prompt(user_request, screen, history, session_history=session_history)
             try:
                 raw = _call_claude_stream_json(prompt, screen, config)
             except Exception:
-                raw = _call_claude_read_fallback(user_request, screen, history, config)
+                raw = _call_claude_read_fallback(user_request, screen, history, config, session_history=session_history)
         elif api_key:
-            raw = _call_anthropic_api(user_request, screen, history, config, api_key)
+            raw = _call_anthropic_api(user_request, screen, history, config, api_key, session_history=session_history)
         else:
             raise RuntimeError("No Claude Code CLI or ANTHROPIC_API_KEY configured. Open Setup (?) to configure Claude.")
     elif backend == "gemini":
         api_key = resolve_gemini_api_key(config)
         if config.gemini_auth == "cli" and (shutil.which("gemini.cmd") or shutil.which("gemini")):
-            raw = _call_gemini_cli(user_request, screen, history, config)
+            raw = _call_gemini_cli(user_request, screen, history, config, session_history=session_history)
         elif api_key:
-            raw = _call_gemini_api(user_request, screen, history, config, api_key)
+            raw = _call_gemini_api(user_request, screen, history, config, api_key, session_history=session_history)
         elif shutil.which("gemini.cmd") or shutil.which("gemini"):
-            raw = _call_gemini_cli(user_request, screen, history, config)
+            raw = _call_gemini_cli(user_request, screen, history, config, session_history=session_history)
         else:
             raise RuntimeError("No GEMINI_API_KEY configured. Open Setup (?) to paste your key, or switch backends.")
     elif backend in ("openai", "codex", "chatgpt"):
         api_key = resolve_openai_api_key(config)
         if config.openai_auth == "api_key" and api_key:
-            raw = _call_openai_api(user_request, screen, history, config, api_key)
+            raw = _call_openai_api(user_request, screen, history, config, api_key, session_history=session_history)
         elif shutil.which("codex.cmd") or shutil.which("codex"):
-            raw = _call_codex_cli(user_request, screen, history, config)
+            raw = _call_codex_cli(user_request, screen, history, config, session_history=session_history)
         elif api_key:
-            raw = _call_openai_api(user_request, screen, history, config, api_key)
+            raw = _call_openai_api(user_request, screen, history, config, api_key, session_history=session_history)
         else:
             raise RuntimeError(
                 "No Codex CLI (ChatGPT subscription) or OPENAI_API_KEY configured. Open Setup (?) to sign in or paste an API key."
             )
     elif backend == "ollama":
-        raw = _call_ollama_api(user_request, screen, history, config)
+        raw = _call_ollama_api(user_request, screen, history, config, session_history=session_history)
     else:
         raise ValueError(f"Unsupported backend: {config.backend}")
 
@@ -611,24 +742,79 @@ def run_agent_task(
     stop_signal: StopSignal | None = None,
     log: Callable[[str], None] = print,
     confirm_fn=None,
+    session_history: list[str] | None = None,
 ) -> list[str]:
-    """Run the multi-step observe -> plan -> execute loop for one voice request."""
+    """Run the multi-step observe -> plan -> execute loop for one voice request, maintaining session memory."""
     history: list[str] = []
+    completed = False
+    consecutive_waits = 0
+    last_click_raw = ""
+    repeat_clicks = 0
 
     for step in range(1, config.max_steps + 1):
         if stop_signal and stop_signal.is_stopped:
-            log("[yellow]Stopped by user (Esc).[/yellow]")
+            log("[yellow]Stopped by user.[/yellow]")
             break
 
         log(f"[dim]Step {step}/{config.max_steps}: capturing screen & UI tree...[/dim]")
         screen = capture_screen(max_width=config.screenshot_max_width)
 
+        # Inject anti-stuck nudges if the model is looping on wait or repeating the exact same click
+        effective_request = user_request
+        if consecutive_waits >= 1:
+            effective_request += " [SYSTEM: Do NOT emit 'wait' alone again. Take a concrete click/type/press/open action now, or emit done.]"
+        if repeat_clicks >= 2:
+            effective_request += f" [SYSTEM: Your previous `{last_click_raw}` did not work. Do NOT repeat it — try a different coordinate, element, or shortcut.]"
+
         log(f"[cyan]Planning via {config.backend} ({config.active_model() or 'default'})...[/cyan]")
-        actions, raw = plan_next_actions(user_request, screen, history, config)
+        actions, raw = plan_next_actions(
+            effective_request, screen, history, config, session_history=session_history
+        )
+
+        if stop_signal and stop_signal.is_stopped:
+            log("[yellow]Interrupted by newer instruction.[/yellow]")
+            break
 
         if not actions:
             log(f"[yellow]No actionable commands parsed. Raw reply:[/yellow] {raw[:300]}")
             break
+
+        # A pure `say` reply (no acting commands) answers the user's question and completes the turn
+        if all(a.kind == "say" for a in actions):
+            for action in actions:
+                _, status = execute_action(
+                    action,
+                    screen,
+                    dry_run=config.dry_run,
+                    confirm_risky=config.confirm_risky,
+                    speak_replies=config.speak_replies,
+                    stop_signal=stop_signal,
+                    confirm_fn=confirm_fn,
+                )
+                log(f"  [green]>[/green] {action.raw}  [dim]-> {status}[/dim]")
+                history.append(f"{action.raw} => {status}")
+            completed = True
+            break
+
+        # Track wait-only turns and repeated identical clicks
+        if all(a.kind == "wait" for a in actions):
+            consecutive_waits += 1
+            if consecutive_waits >= 2:
+                log("[yellow]Skipped repeated wait-only turn.[/yellow]")
+                history.append("wait skipped (already waited)")
+                continue
+        else:
+            consecutive_waits = 0
+
+        if len(actions) == 1 and actions[0].kind == "click":
+            if actions[0].raw == last_click_raw:
+                repeat_clicks += 1
+            else:
+                last_click_raw = actions[0].raw
+                repeat_clicks = 1
+        else:
+            last_click_raw = ""
+            repeat_clicks = 0
 
         finished = False
         for action in actions:
@@ -645,10 +831,23 @@ def run_agent_task(
             history.append(f"{action.raw} => {status}")
             if not keep_going:
                 finished = True
+                if action.kind == "done":
+                    completed = True
                 break
 
         if finished or config.dry_run:
             break
+
+    if not completed and not (stop_signal and stop_signal.is_stopped) and not config.dry_run:
+        log(f"[yellow]Reached {config.max_steps} steps — say 'continue' to keep going.[/yellow]")
+
+    # Record a compact summary into persistent session history so follow-up voice turns have full context
+    if session_history is not None:
+        outcome = "done" if completed else ("interrupted" if (stop_signal and stop_signal.is_stopped) else "incomplete")
+        steps_summary = "; ".join(history[-6:]) if history else "no actions"
+        session_history.append(f'Turn: "{user_request}" [{outcome}] -> {steps_summary}')
+        if len(session_history) > 12:
+            del session_history[:-12]
 
     return history
 

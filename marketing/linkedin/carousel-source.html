@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>bungee — LinkedIn Carousel (v0.2.0)</title>
+  <style>
+    @page {
+      size: 1080px 1350px;
+      margin: 0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: #0F2942;
+      background: #E7F0F7;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .slide {
+      width: 1080px;
+      height: 1350px;
+      padding: 68px 72px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+      page-break-after: always;
+      background:
+        radial-gradient(circle at 14% 12%, rgba(56, 189, 248, 0.16), transparent 42%),
+        radial-gradient(circle at 86% 84%, rgba(14, 116, 144, 0.12), transparent 44%),
+        linear-gradient(155deg, #E8F1F8 0%, #F8FAFC 52%, #E6EFF7 100%);
+    }
+    .slide::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(15, 41, 66, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 41, 66, 0.045) 1px, transparent 1px);
+      background-size: 54px 54px;
+      pointer-events: none;
+    }
+    .slide > * { position: relative; z-index: 1; }
+
+    /* Header */
+    .hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .logo-box {
+      width: 54px;
+      height: 54px;
+      border-radius: 16px;
+      background: #0F2942;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 24px -10px rgba(15, 41, 66, 0.4);
+    }
+    .wordmark {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #0F2942;
+    }
+    .counter {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 22px;
+      font-weight: 600;
+      color: #4E657A;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid #CFDCE8;
+      padding: 8px 18px;
+      border-radius: 999px;
+    }
+
+    h1 {
+      font-size: 68px;
+      font-weight: 800;
+      line-height: 1.07;
+      letter-spacing: -0.035em;
+      color: #0F2942;
+    }
+    h2 {
+      font-size: 58px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: #0F2942;
+    }
+    .sub {
+      font-size: 28px;
+      line-height: 1.4;
+      color: #4E657A;
+      margin-top: 20px;
+    }
+
+    .glass {
+      background: rgba(255, 255, 255, 0.92);
+      border: 1.5px solid #CFDCE8;
+      border-radius: 28px;
+      box-shadow: 0 24px 52px -20px rgba(15, 41, 66, 0.18);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border-radius: 999px;
+      font-size: 21px;
+      font-weight: 700;
+    }
+    .p-gem { background: #E2F2F6; color: #0B5D73; }
+    .p-cla { background: #F0E8F5; color: #6D4C7D; }
+    .p-oai { background: #E6F4EE; color: #136F50; }
+    .p-oll { background: #FEF3C7; color: #92400E; }
+    .p-live { background: #DCFCE7; color: #15803D; }
+    .p-slate { background: #EEF3F8; color: #4E657A; }
+
+    .ftr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 22px;
+      color: #4E657A;
+      font-weight: 600;
+    }
+    .mono { font-family: Consolas, "Cascadia Mono", monospace; }
+
+    /* Slide 1 Dock Mockup */
+    .dock-mock {
+      padding: 22px 26px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .mic-circle {
+      width: 64px;
+      height: 64px;
+      border-radius: 999px;
+      background: #0E7490;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    /* Slide 2 Grid */
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 26px;
+    }
+    .p-card {
+      padding: 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .p-card h3 {
+      font-size: 30px;
+      font-weight: 700;
+      color: #0F2942;
+    }
+    .p-card p {
+      font-size: 23px;
+      line-height: 1.45;
+      color: #4E657A;
+    }
+
+    /* Slide 3 Pipeline */
+    .pipe {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .pipe-step {
+      padding: 26px 32px;
+      display: flex;
+      align-items: center;
+      gap: 26px;
+    }
+    .step-num {
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+      background: #E2F2F6;
+      color: #0B5D73;
+      font-family: Consolas, monospace;
+      font-size: 24px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .pipe-arrow {
+      display: flex;
+      justify-content: center;
+      color: #0E7490;
+    }
+
+    /* Slide 4 Showcase */
+    .safety-box {
+      background: #FFFBEB;
+      border: 2px solid #F59E0B;
+      border-radius: 24px;
+      padding: 30px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    /* Slide 5 CTA */
+    .cta-dark {
+      background: #0F2942;
+      color: #F8FAFC;
+      border-radius: 28px;
+      padding: 40px 44px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 24px 48px -18px rgba(15, 41, 66, 0.45);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ===================== SLIDE 1: COVER ===================== -->
+  <section class="slide" id="slide-1">
+    <div class="hdr">
+      <div class="brand">
+        <div class="logo-box">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+            <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="5" cy="5" r="1.7" fill="#38BDF8"/>
+            <circle cx="19" cy="5" r="1.7" fill="#38BDF8"/>
+            <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="wordmark">bungee</span>
+      </div>
+      <span class="counter">01 / 05</span>
+    </div>
+
+    <div style="margin-top: 20px;">
+      <h1>I built a voice-controlled Windows agent — your choice of AI.</h1>
+      <p class="sub">Run it on your <b>subscription</b>, your <b>API key</b>, or <b>100% local Ollama</b>. Switch models live from a calm floating glass dock.</p>
+    </div>
+
+    <!-- Real v0.2.0 Dock Showcase -->
+    <div style="display:flex;flex-direction:column;gap:22px;">
+      <div class="glass dock-mock">
+        <div class="mic-circle">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+            <rect x="9" y="2" width="6" height="12" rx="3" stroke="#FFFFFF" stroke-width="2.1"/>
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div style="display:flex;gap:10px;background:#EEF3F8;padding:8px;border-radius:999px;">
+          <span class="pill p-gem">Gemini</span>
+          <span class="pill p-cla" style="background:transparent;">Claude</span>
+          <span class="pill p-oai" style="background:transparent;">OpenAI</span>
+          <span class="pill p-oll" style="background:transparent;">Ollama</span>
+        </div>
+        <span class="pill p-slate mono" style="font-size:18px;border:1px solid #CFDCE8;">gemini-3.5-flash-lite ▾</span>
+        <span class="pill p-live">Live</span>
+      </div>
+
+      <div class="glass" style="padding:26px 34px;display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:23px;color:#0F2942;font-weight:600;">"Open Chrome, search lo-fi beats, and play the first video"</div>
+        <span class="mono" style="font-size:20px;color:#0E7490;font-weight:700;">Ctrl+Space</span>
+      </div>
+    </div>
+
+    <div class="ftr">
+      <span>Windows 10 / 11 · v0.2.0</span>
+      <span>Swipe to see how it works →</span>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 2: 4 PROVIDERS ===================== -->
+  <section class="slide" id="slide-2">
+    <div class="hdr">
+      <div class="brand">
+        <div class="logo-box">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+            <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="5" cy="5" r="1.7" fill="#38BDF8"/>
+            <circle cx="19" cy="5" r="1.7" fill="#38BDF8"/>
+            <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="wordmark">bungee</span>
+      </div>
+      <span class="counter">02 / 05</span>
+    </div>
+
+    <div>
+      <h2>Subscription, API key, or 100% local. Your call.</h2>
+      <p class="sub">No vendor lock-in. Pick how you authenticate each provider — and switch live mid-session.</p>
+    </div>
+
+    <div class="grid2">
+      <div class="glass p-card">
+        <span class="pill p-gem" style="align-self:flex-start;">Gemini</span>
+        <h3>API Key or CLI</h3>
+        <p>Works with a free-tier Google AI Studio key (~1s) or Enterprise CLI. Live model picker for 3.5 Flash Lite, 3.8 Flash &amp; Gemini 4.</p>
+      </div>
+      <div class="glass p-card">
+        <span class="pill p-cla" style="align-self:flex-start;">Claude</span>
+        <h3>Subscription or Key</h3>
+        <p>Use your Claude subscription via Claude Code CLI or paste an Anthropic API key. Switch Sonnet, Haiku, or Opus anytime.</p>
+      </div>
+      <div class="glass p-card">
+        <span class="pill p-oai" style="align-self:flex-start;">OpenAI</span>
+        <h3>ChatGPT Sub or Key</h3>
+        <p>Connect your ChatGPT subscription via Codex CLI (`codex login`) or use an OpenAI API key directly.</p>
+      </div>
+      <div class="glass p-card">
+        <span class="pill p-oll" style="align-self:flex-start;">Ollama</span>
+        <h3>100% Local &amp; Private</h3>
+        <p>Point Bungee to your local Ollama URL — it auto-detects hosted models via `/api/tags` with zero cloud traffic.</p>
+      </div>
+    </div>
+
+    <div class="ftr">
+      <span>Say "switch to Claude" or click any pill</span>
+      <span>02 / 05 →</span>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 3: HOW IT WORKS ===================== -->
+  <section class="slide" id="slide-3">
+    <div class="hdr">
+      <div class="brand">
+        <div class="logo-box">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+            <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="5" cy="5" r="1.7" fill="#38BDF8"/>
+            <circle cx="19" cy="5" r="1.7" fill="#38BDF8"/>
+            <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="wordmark">bungee</span>
+      </div>
+      <span class="counter">03 / 05</span>
+    </div>
+
+    <div>
+      <h2>Click the mic or hold Ctrl+Space. Speak. It clicks.</h2>
+    </div>
+
+    <div class="pipe">
+      <div class="glass pipe-step">
+        <div class="step-num">01</div>
+        <div>
+          <div style="font-size:28px;font-weight:700;">Local Offline Voice (~0.5s)</div>
+          <div style="font-size:22px;color:#4E657A;margin-top:4px;">`faster-whisper` transcribes locally on CPU — raw mic audio never leaves your PC.</div>
+        </div>
+      </div>
+
+      <div class="pipe-arrow"><svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M12 5v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+      <div class="glass pipe-step">
+        <div class="step-num">02</div>
+        <div>
+          <div style="font-size:28px;font-weight:700;">Instant Command Layer (&lt;50ms)</div>
+          <div style="font-size:22px;color:#4E657A;margin-top:4px;">`scroll down`, `next tab`, `open Chrome`, `mute`, `copy` run with zero model calls.</div>
+        </div>
+      </div>
+
+      <div class="pipe-arrow"><svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M12 5v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+      <div class="glass pipe-step">
+        <div class="step-num">03</div>
+        <div>
+          <div style="font-size:28px;font-weight:700;">Screen + Windows UI Automation Tree</div>
+          <div style="font-size:22px;color:#4E657A;margin-top:4px;">DPI-aware capture maps interactive buttons &amp; fields (`#1`, `#2`...) for pixel-accurate clicks.</div>
+        </div>
+      </div>
+
+      <div class="pipe-arrow"><svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M12 5v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+      <div class="glass pipe-step">
+        <div class="step-num">04</div>
+        <div>
+          <div style="font-size:28px;font-weight:700;">Your Chosen Planner → Safe Executor</div>
+          <div style="font-size:22px;color:#4E657A;margin-top:4px;">Streams one-line actions (`click #4`, `type`, `press`) through a built-in safety gate.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ftr">
+      <span>Zero vendor SDKs · Pure stdlib HTTP + CLI adapters</span>
+      <span>03 / 05 →</span>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 4: UI & SAFETY ===================== -->
+  <section class="slide" id="slide-4">
+    <div class="hdr">
+      <div class="brand">
+        <div class="logo-box">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+            <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="5" cy="5" r="1.7" fill="#38BDF8"/>
+            <circle cx="19" cy="5" r="1.7" fill="#38BDF8"/>
+            <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="wordmark">bungee</span>
+      </div>
+      <span class="counter">04 / 05</span>
+    </div>
+
+    <div>
+      <h2>Native Windows glass UI. Built-in safety gate.</h2>
+      <p class="sub">Built on Edge WebView2 — stays tucked out of your way until you speak, and pauses before anything risky.</p>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:28px;">
+      <!-- Listening Drawer -->
+      <div class="glass" style="padding:30px 34px;display:flex;flex-direction:column;gap:20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:25px;font-weight:700;">Listening with local Whisper...</span>
+          <div style="display:flex;gap:12px;">
+            <span class="pill p-slate" style="font-size:19px;">Cancel</span>
+            <span class="pill" style="background:#0F2942;color:#FFFFFF;font-size:19px;">Done &amp; Send</span>
+          </div>
+        </div>
+        <svg width="100%" height="56" viewBox="0 0 860 56" fill="none">
+          <path d="M 0 28 Q 72 4, 144 28 T 288 28 T 432 28 T 576 28 T 720 28 T 860 28" stroke="#0E7490" stroke-width="4" stroke-linecap="round"/>
+        </svg>
+      </div>
+
+      <!-- Safety Gate Card -->
+      <div class="safety-box">
+        <div style="display:flex;align-items:center;gap:20px;">
+          <div style="width:56px;height:56px;border-radius:16px;background:#FEF3C7;color:#B45309;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
+              <path d="M12 3 4 7v5c0 5 3.4 9.4 8 10 4.6-.6 8-5 8-10V7l-8-4Z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>
+              <path d="M12 9v4m0 3h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <div style="font-size:25px;font-weight:700;color:#0F2942;">Bungee safety check</div>
+            <div style="font-size:21px;color:#4E657A;margin-top:4px;">Allow clicking <b>#12 "Send Now"</b> in Gmail?</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:12px;flex-shrink:0;">
+          <span class="pill p-slate" style="font-size:19px;">Cancel</span>
+          <span class="pill" style="background:#0F2942;color:#FFFFFF;font-size:19px;">Allow</span>
+        </div>
+      </div>
+
+      <!-- Feature Pills -->
+      <div style="display:flex;gap:18px;justify-content:center;">
+        <span class="glass" style="padding:18px 28px;border-radius:999px;font-size:22px;font-weight:700;color:#0F2942;">Daylight + Twilight glass themes</span>
+        <span class="glass" style="padding:18px 28px;border-radius:999px;font-size:22px;font-weight:700;color:#C83E37;">Esc ×2 instant emergency stop</span>
+      </div>
+    </div>
+
+    <div class="ftr">
+      <span>Password fields are never read · Dry-run mode built in</span>
+      <span>04 / 05 →</span>
+    </div>
+  </section>
+
+  <!-- ===================== SLIDE 5: INSTALLER & CTA ===================== -->
+  <section class="slide" id="slide-5">
+    <div class="hdr">
+      <div class="brand">
+        <div class="logo-box">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+            <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="5" cy="5" r="1.7" fill="#38BDF8"/>
+            <circle cx="19" cy="5" r="1.7" fill="#38BDF8"/>
+            <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="wordmark">bungee</span>
+      </div>
+      <span class="counter">05 / 05</span>
+    </div>
+
+    <div>
+      <h2>Packaged as a real Windows installer.</h2>
+      <p class="sub">No terminal required to get started — installs per-user with a guided 3-step first-run walkthrough.</p>
+    </div>
+
+    <!-- Installer Card -->
+    <div class="glass" style="padding:36px 40px;display:flex;flex-direction:column;gap:24px;">
+      <div style="display:flex;align-items:center;gap:22px;">
+        <div class="logo-box" style="width:72px;height:72px;border-radius:20px;">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none">
+            <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="5" cy="5" r="1.7" fill="#38BDF8"/>
+            <circle cx="19" cy="5" r="1.7" fill="#38BDF8"/>
+            <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="mono" style="font-size:30px;font-weight:700;color:#0F2942;">Bungee-Setup-0.2.0.exe</div>
+          <div style="font-size:22px;color:#4E657A;margin-top:4px;">No admin prompt · Start Menu &amp; Desktop shortcuts · Clean uninstaller</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;">
+        <div style="background:#EEF3F8;border-radius:18px;padding:20px;">
+          <div class="mono" style="font-size:18px;color:#0E7490;font-weight:700;">STEP 1</div>
+          <div style="font-size:21px;font-weight:700;margin-top:6px;">Check mic &amp; display</div>
+        </div>
+        <div style="background:#EEF3F8;border-radius:18px;padding:20px;">
+          <div class="mono" style="font-size:18px;color:#6D4C7D;font-weight:700;">STEP 2</div>
+          <div style="font-size:21px;font-weight:700;margin-top:6px;">Pick Sub, Key, or Ollama</div>
+        </div>
+        <div style="background:#EEF3F8;border-radius:18px;padding:20px;">
+          <div class="mono" style="font-size:18px;color:#15803D;font-weight:700;">STEP 3</div>
+          <div style="font-size:21px;font-weight:700;margin-top:6px;">Start in safe Dry-run</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom CTA -->
+    <div class="cta-dark">
+      <div style="font-size:40px;font-weight:800;letter-spacing:-0.025em;">bungee — Talk. Click. Done.</div>
+      <div style="font-size:22px;color:#A8C0D6;">Python · Edge WebView2 · faster-whisper · Windows UI Automation · Gemini · Claude · OpenAI · Ollama</div>
+    </div>
+  </section>
+
+</body>
+</html>

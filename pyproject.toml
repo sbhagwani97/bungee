@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bungee"
-version = "0.2.0"
+version = "0.2.9"
 description = "BUNGEE — Voice-controlled Windows desktop agent powered by local Whisper STT and your Gemini / Claude subscription CLIs."
 readme = "README.md"
 license = { text = "MIT" }

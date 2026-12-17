@@ -1,5 +1,7 @@
 ﻿from __future__ import annotations
 
+from contextlib import contextmanager
+import ctypes
 import os
 import re
 import subprocess
@@ -7,10 +9,78 @@ import time
 import webbrowser
 
 import pyautogui
+import pyperclip
 
 from .actions import Action
 from .capture import ScreenState, enable_dpi_awareness
 from .safety import StopSignal, assess_risk
+
+
+@contextmanager
+def _bungee_click_through():
+    """Temporarily make Bungee's own overlay click-through so mouse clicks hit apps directly underneath it."""
+    if os.name != "nt":
+        yield
+        return
+    user32 = ctypes.windll.user32
+    GWL_EXSTYLE = -20
+    WS_EX_TRANSPARENT = 0x00000020
+    WS_EX_LAYERED = 0x00080000
+    my_pid = os.getpid()
+    modified: list[tuple[int, int]] = []
+    EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def _cb(hwnd, _lparam):
+        pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == my_pid and user32.IsWindowVisible(hwnd):
+            ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            if not (ex & WS_EX_TRANSPARENT):
+                user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                modified.append((hwnd, ex))
+        return True
+
+    try:
+        user32.EnumWindows(EnumWindowsProc(_cb), 0)
+        yield
+    finally:
+        for hwnd, old_ex in modified:
+            try:
+                user32.SetWindowLongW(hwnd, GWL_EXSTYLE, old_ex)
+            except Exception:
+                pass
+
+
+def _focus_target_if_bungee_focused() -> None:
+    """If Bungee currently holds keyboard focus, hand focus back to the topmost real app behind it."""
+    if os.name != "nt":
+        return
+    try:
+        user32 = ctypes.windll.user32
+        my_pid = os.getpid()
+        fg = user32.GetForegroundWindow()
+        if not fg:
+            return
+        fg_pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(fg, ctypes.byref(fg_pid))
+        if fg_pid.value != my_pid:
+            return
+        GW_HWNDNEXT = 2
+        hwnd = fg
+        for _ in range(40):
+            hwnd = user32.GetWindow(hwnd, GW_HWNDNEXT)
+            if not hwnd or not user32.IsWindowVisible(hwnd):
+                continue
+            pid = ctypes.c_ulong(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == my_pid:
+                continue
+            if user32.GetWindowTextLengthW(hwnd) > 0:
+                user32.SetForegroundWindow(hwnd)
+                time.sleep(0.06)
+                return
+    except Exception:
+        pass
 
 # Disable pyautogui's default pause so multi-action plans feel snappy, keep failsafe corner enabled
 pyautogui.PAUSE = 0.05
@@ -181,6 +251,7 @@ def execute_action(
         keys = action.args["keys"]
         if dry_run:
             return True, f"[dry-run] press {keys}"
+        _focus_target_if_bungee_focused()
         _press_keys(keys)
         return True, f"Pressed {keys}"
 
@@ -190,17 +261,18 @@ def execute_action(
         xy = _resolve_target_xy(action, screen)
         if dry_run:
             return True, f"[dry-run] scroll {direction} {amount}" + (f" at {xy}" if xy else "")
-        if xy:
-            pyautogui.moveTo(xy[0], xy[1])
-        clicks = amount * 120
-        if direction == "up":
-            pyautogui.scroll(clicks)
-        elif direction == "down":
-            pyautogui.scroll(-clicks)
-        elif direction == "left":
-            pyautogui.hscroll(-clicks)
-        elif direction == "right":
-            pyautogui.hscroll(clicks)
+        with _bungee_click_through():
+            if xy:
+                pyautogui.moveTo(xy[0], xy[1])
+            clicks = amount * 120
+            if direction == "up":
+                pyautogui.scroll(clicks)
+            elif direction == "down":
+                pyautogui.scroll(-clicks)
+            elif direction == "left":
+                pyautogui.hscroll(-clicks)
+            elif direction == "right":
+                pyautogui.hscroll(clicks)
         return True, f"Scrolled {direction} {amount}"
 
     if kind == "move":
@@ -209,7 +281,8 @@ def execute_action(
             return True, f"Could not resolve target for {action.raw}"
         if dry_run:
             return True, f"[dry-run] move to {xy}"
-        pyautogui.moveTo(xy[0], xy[1], duration=0.1)
+        with _bungee_click_through():
+            pyautogui.moveTo(xy[0], xy[1], duration=0.1)
         return True, f"Moved to {xy}"
 
     if kind == "drag":
@@ -220,20 +293,22 @@ def execute_action(
             x2, y2 = screen.image_to_screen(x2, y2)
         if dry_run:
             return True, f"[dry-run] drag ({x1},{y1}) -> ({x2},{y2})"
-        pyautogui.moveTo(x1, y1, duration=0.08)
-        pyautogui.dragTo(x2, y2, duration=0.25, button="left")
+        with _bungee_click_through():
+            pyautogui.moveTo(x1, y1, duration=0.08)
+            pyautogui.dragTo(x2, y2, duration=0.25, button="left")
         return True, f"Dragged ({x1},{y1}) -> ({x2},{y2})"
 
     if kind in ("click", "double", "rightclick"):
         if action.args.get("here"):
             if dry_run:
                 return True, f"[dry-run] {kind} at current cursor"
-            if kind == "click":
-                pyautogui.click(button=action.args.get("button", "left"))
-            elif kind == "double":
-                pyautogui.doubleClick()
-            else:
-                pyautogui.rightClick()
+            with _bungee_click_through():
+                if kind == "click":
+                    pyautogui.click(button=action.args.get("button", "left"))
+                elif kind == "double":
+                    pyautogui.doubleClick()
+                else:
+                    pyautogui.rightClick()
             return True, f"Executed {kind} at cursor"
 
         xy = _resolve_target_xy(action, screen)
@@ -241,12 +316,14 @@ def execute_action(
             return True, f"Could not resolve target for {action.raw}"
         if dry_run:
             return True, f"[dry-run] {kind} at {xy}"
-        if kind == "click":
-            pyautogui.click(xy[0], xy[1], button=action.args.get("button", "left"))
-        elif kind == "double":
-            pyautogui.doubleClick(xy[0], xy[1])
-        else:
-            pyautogui.rightClick(xy[0], xy[1])
+        with _bungee_click_through():
+            if kind == "click":
+                pyautogui.click(xy[0], xy[1], button=action.args.get("button", "left"))
+            elif kind == "double":
+                pyautogui.doubleClick(xy[0], xy[1])
+            else:
+                pyautogui.rightClick(xy[0], xy[1])
+            time.sleep(0.06)
         return True, f"Executed {kind} at {xy}"
 
     if kind == "type":
@@ -255,9 +332,33 @@ def execute_action(
         if dry_run:
             return True, f'[dry-run] type "{text}"' + (f" into {xy}" if xy else "")
         if xy:
-            pyautogui.click(xy[0], xy[1])
+            with _bungee_click_through():
+                pyautogui.click(xy[0], xy[1])
             time.sleep(0.08)
-        pyautogui.write(text, interval=0.01)
+        else:
+            _focus_target_if_bungee_focused()
+        # Use clipboard paste for long text or any non-ASCII chars (curly quotes, em-dashes, newlines)
+        # because pyautogui.write() silently drops non-ASCII characters and is slow on long paragraphs.
+        needs_paste = len(text) > 20 or any(ord(ch) > 126 or ord(ch) < 32 for ch in text)
+        if needs_paste:
+            prev_clip = None
+            try:
+                prev_clip = pyperclip.paste()
+            except Exception:
+                pass
+            try:
+                pyperclip.copy(text)
+                time.sleep(0.04)
+                pyautogui.hotkey("ctrl", "v")
+                time.sleep(0.25)
+            finally:
+                if prev_clip is not None:
+                    try:
+                        pyperclip.copy(prev_clip)
+                    except Exception:
+                        pass
+        else:
+            pyautogui.write(text, interval=0.01)
         return True, f'Typed "{text}"'
 
     return True, f"Ignored unknown action: {action.raw}"

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bungee"
+version = "0.1.0"
+description = "BUNGEE — Voice-controlled Windows desktop agent powered by local Whisper STT and your Gemini / Claude subscription CLIs."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "mss>=9.0",
+    "Pillow>=10.0",
+    "sounddevice>=0.5",
+    "numpy>=1.26",
+    "faster-whisper>=1.1",
+    "pynput>=1.7",
+    "pyautogui>=0.9.54",
+    "uiautomation>=2.0.20",
+    "rich>=13.7",
+]
+
+[project.scripts]
+bungee = "bungee.cli:main"
+bungee-ui = "bungee.ui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

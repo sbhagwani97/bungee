@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BUNGEE — 3 Bespoke UI Directions</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html, body {
+      overflow-x: clip;
+    }
+    .board-grid {
+      background-image: radial-gradient(color-mix(in srgb, var(--foreground) 11%, transparent) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    /* Option 1: Field Recorder OLED waveform */
+    @keyframes oledBar {
+      0%, 100% { transform: scaleY(0.22); }
+      50% { transform: scaleY(1); }
+    }
+    .oled-bar {
+      transform-origin: bottom;
+      animation: oledBar 0.72s ease-in-out infinite;
+    }
+    .paused {
+      animation: none !important;
+      transform: scaleY(0.2);
+    }
+
+    /* Option 2: Lumen taut bungee cord curve pulse */
+    @keyframes cordHum {
+      0%, 100% { transform: scaleY(0.45); opacity: 0.7; }
+      50% { transform: scaleY(1.35); opacity: 1; }
+    }
+    .cord-wave {
+      transform-origin: center;
+      animation: cordHum 0.85s ease-in-out infinite;
+    }
+
+    /* Option 3: Refract water-ring ripple */
+    @keyframes rippleScale {
+      0%, 100% { transform: scale(0.92); opacity: 0.75; }
+      50% { transform: scale(1.06); opacity: 1; }
+    }
+    .water-pulse {
+      animation: rippleScale 1.1s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .oled-bar, .cord-wave, .water-pulse {
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <!-- Minimal Board Header -->
+  <header class="sticky top-0 z-30 bg-[var(--card)] border-b border-[var(--border)] px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-base font-semibold tracking-tight">Bungee — three UI directions</h1>
+      <p class="text-xs text-[var(--muted-foreground)]">Built with Hallmark, unslop, and UI/UX Pro Max — click inside each artboard to test listening, switching, and safety states</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+      <span class="text-[var(--muted-foreground)] mr-1">Preview all in:</span>
+      <button data-global="idle" class="g-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] transition-colors duration-150">Idle</button>
+      <button data-global="listening" class="g-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] transition-colors duration-150">Listening</button>
+      <button data-global="acting" class="g-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] transition-colors duration-150">Acting</button>
+      <button data-global="safety" class="g-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] transition-colors duration-150">Safety check</button>
+    </div>
+  </header>
+
+  <main class="board-grid max-w-7xl mx-auto p-5 md:p-8 space-y-10">
+
+    <!-- =====================================================================
+         OPTION 1: FIELD RECORDER (Braun / Teenage Engineering tactile desk tool)
+         ===================================================================== -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold tracking-tight">Option 1 — Field Recorder</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Tactile hardware desk instrument (Braun / OP-1). Warm matte putty chassis, recessed dark OLED readout, one international-orange record key.</p>
+        </div>
+        <span class="text-xs font-mono text-[var(--muted-foreground)]">Light tactile surface · Zero neon</span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Interactive Artboard -->
+        <div class="lg:col-span-8 rounded-2xl border border-[var(--border)] p-6 md:p-10 flex items-center justify-center" style="background: #E7E4DC;">
+          <!-- Hardware Chassis -->
+          <div id="opt1Shell" class="w-full max-w-[390px] rounded-2xl p-4 space-y-3.5 transition-shadow duration-200"
+               style="background: #F4F2EC; border: 1px solid #D5D0C5; box-shadow: 0 18px 40px -16px rgba(23,22,20,0.22), inset 0 1px 0 rgba(255,255,255,0.85);">
+            <!-- Top Row: Embossed Name + Mechanical Backend Switch + Mode -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 4v7a7 7 0 0 0 14 0V4" stroke="#171614" stroke-width="2.2" stroke-linecap="round"/>
+                  <circle cx="12" cy="18" r="2.2" fill="#E84D1C"/>
+                </svg>
+                <span class="text-sm font-semibold tracking-tight" style="color: #171614;">bungee</span>
+              </div>
+
+              <!-- Machined Toggle Switch -->
+              <div class="inline-flex p-0.5 rounded-lg" style="background: #E5E1D8; border: 1px solid #D1CCC0;">
+                <button id="o1Gemini" class="cursor-pointer px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150">Gemini</button>
+                <button id="o1Claude" class="cursor-pointer px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150">Claude</button>
+              </div>
+
+              <button id="o1Mode" class="cursor-pointer px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150"
+                      style="background: #EAE6DD; border: 1px solid #D1CCC0; color: #3D3B36;">Live</button>
+            </div>
+
+            <!-- Signature Element: Recessed Matte OLED Display -->
+            <div class="rounded-xl px-3.5 py-3 space-y-2" style="background: #171614; box-shadow: inset 0 2px 6px rgba(0,0,0,0.65);">
+              <div class="flex items-center justify-between text-xs">
+                <span id="o1Readout" class="font-mono truncate" style="color: #ECE9E1;">ready · hold ctrl+space</span>
+                <span id="o1Latency" class="font-mono" style="color: #8E8B82;">local stt</span>
+              </div>
+              <div class="flex items-end gap-1 h-5" id="o1Bars">
+                <span class="flex-1 h-4 rounded-sm oled-bar paused" style="background:#E84D1C; animation-delay:0.00s;"></span>
+                <span class="flex-1 h-5 rounded-sm oled-bar paused" style="background:#E84D1C; animation-delay:0.08s;"></span>
+                <span class="flex-1 h-3 rounded-sm oled-bar paused" style="background:#ECE9E1; animation-delay:0.16s;"></span>
+                <span class="flex-1 h-5 rounded-sm oled-bar paused" style="background:#ECE9E1; animation-delay:0.24s;"></span>
+                <span class="flex-1 h-4 rounded-sm oled-bar paused" style="background:#ECE9E1; animation-delay:0.32s;"></span>
+                <span class="flex-1 h-5 rounded-sm oled-bar paused" style="background:#E84D1C; animation-delay:0.40s;"></span>
+                <span class="flex-1 h-3 rounded-sm oled-bar paused" style="background:#ECE9E1; animation-delay:0.48s;"></span>
+                <span class="flex-1 h-4 rounded-sm oled-bar paused" style="background:#ECE9E1; animation-delay:0.56s;"></span>
+                <span class="flex-1 h-5 rounded-sm oled-bar paused" style="background:#E84D1C; animation-delay:0.64s;"></span>
+                <span class="flex-1 h-3 rounded-sm oled-bar paused" style="background:#ECE9E1; animation-delay:0.72s;"></span>
+              </div>
+            </div>
+
+            <!-- Safety Drawer (only visible on Safety check) -->
+            <div id="o1Safety" class="hidden rounded-xl p-3 space-y-2" style="background: #FFF6F3; border: 1px solid #E84D1C;">
+              <div class="flex items-center gap-2 text-xs font-semibold" style="color: #B6360D;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 9v4m0 4h.01M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" stroke="#B6360D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>Confirm before sending email (#12)</span>
+              </div>
+              <div class="flex justify-end gap-2">
+                <button id="o1Deny" class="cursor-pointer px-3 py-1 rounded-md text-xs font-medium" style="background:#EAE6DD; color:#171614;">Cancel</button>
+                <button id="o1Allow" class="cursor-pointer px-3 py-1 rounded-md text-xs font-semibold" style="background:#E84D1C; color:#FFFFFF;">Allow click</button>
+              </div>
+            </div>
+
+            <!-- Bottom Physical Keys: Orange Talk Key + Quick Command Input + Stop -->
+            <div class="flex items-center gap-2">
+              <button id="o1Talk" class="cursor-pointer flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition-colors duration-150"
+                      style="background: #E84D1C; color: #FFFFFF; box-shadow: 0 2px 0 #B6360D;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2"/>
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <span id="o1TalkLabel">Hold to talk</span>
+              </button>
+
+              <input id="o1Input" type="text" placeholder="or type command..."
+                     class="flex-1 min-w-0 px-3 py-2.5 rounded-xl text-xs"
+                     style="background: #FFFFFF; border: 1px solid #D5D0C5; color: #171614;" />
+
+              <button id="o1Stop" title="Emergency stop (Esc twice)" class="cursor-pointer p-2.5 rounded-xl transition-colors duration-150"
+                      style="background: #E5E1D8; border: 1px solid #D1CCC0; color: #171614;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Palette & Craft Notes -->
+        <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-4">
+          <div class="text-xs font-semibold">Color palette</div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <button data-copy="#F4F2EC" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#F4F2EC;"></div>
+              <div class="p-2"><div class="font-medium">Putty chassis</div><div class="font-mono text-[var(--muted-foreground)]">#F4F2EC</div></div>
+            </button>
+            <button data-copy="#171614" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#171614;"></div>
+              <div class="p-2"><div class="font-medium">OLED / Ink</div><div class="font-mono text-[var(--muted-foreground)]">#171614</div></div>
+            </button>
+            <button data-copy="#E84D1C" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#E84D1C;"></div>
+              <div class="p-2"><div class="font-medium">Signal orange</div><div class="font-mono text-[var(--muted-foreground)]">#E84D1C</div></div>
+            </button>
+            <button data-copy="#D5D0C5" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#D5D0C5;"></div>
+              <div class="p-2"><div class="font-medium">Machined edge</div><div class="font-mono text-[var(--muted-foreground)]">#D5D0C5</div></div>
+            </button>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Best if you want Bungee to feel like a physical studio gadget sitting calmly on your desk — zero dark-AI clichés, super legible in bright rooms.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         OPTION 2: LUMEN QUIET STUDIO (Hallmark Lumen — Ink, Hairlines, Brass)
+         ===================================================================== -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold tracking-tight">Option 2 — Lumen Quiet Studio</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Dealt by Hallmark. Warm charcoal-ink ground, hairline divisions (no nested boxes), lowercase editorial serif mark, molten brass voice cord, muted rose stop.</p>
+        </div>
+        <span class="text-xs font-mono text-[var(--muted-foreground)]">Warm dark · Editorial restraint</span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Interactive Artboard -->
+        <div class="lg:col-span-8 rounded-2xl border border-[var(--border)] p-6 md:p-10 flex items-center justify-center" style="background: #0C0B0F;">
+          <!-- Flat Hairline Instrument -->
+          <div class="w-full max-w-[400px] rounded-xl overflow-hidden"
+               style="background: #141319; border: 1px solid #2A2833; box-shadow: 0 24px 48px -18px rgba(0,0,0,0.65);">
+            <!-- Top Hairline Bar -->
+            <div class="px-4 py-3 flex items-center justify-between border-b" style="border-color: #26242E;">
+              <span class="text-base" style="font-family: Georgia, 'Times New Roman', serif; color: #F2EFE9; letter-spacing: -0.01em;">bungee</span>
+              <div class="flex items-center gap-3 text-xs">
+                <button id="o2Gemini" class="cursor-pointer pb-0.5 transition-colors duration-150">gemini</button>
+                <button id="o2Claude" class="cursor-pointer pb-0.5 transition-colors duration-150">claude</button>
+                <span style="color:#3C3947;">/</span>
+                <button id="o2Mode" class="cursor-pointer transition-colors duration-150" style="color: #9C98A6;">live</button>
+              </div>
+            </div>
+
+            <!-- Signature Element: Taut Brass Bungee Cord Visualizer -->
+            <div class="px-4 py-4 border-b space-y-2.5" style="border-color: #26242E;">
+              <div class="flex items-center justify-between text-xs">
+                <span id="o2Status" style="color: #F2EFE9;">Waiting for voice</span>
+                <span class="font-mono" style="color: #7D7888;">ctrl+space</span>
+              </div>
+              <svg id="o2CordSvg" class="w-full h-7 overflow-visible" viewBox="0 0 360 28" fill="none" aria-hidden="true">
+                <path id="o2CordPath" class="cord-wave paused" d="M 0 14 Q 90 14, 180 14 T 360 14" stroke="#D9A441" stroke-width="1.75" stroke-linecap="round"/>
+              </svg>
+              <div id="o2Transcript" class="text-xs font-mono truncate" style="color: #9C98A6;">Last: scroll down 5 (instant)</div>
+            </div>
+
+            <!-- Safety Band (hairline, no card-in-card) -->
+            <div id="o2Safety" class="hidden px-4 py-3 border-b space-y-2" style="border-color: #26242E; background: #1D1519;">
+              <div class="text-xs" style="color: #E89A9C;">Pause — allow clicking "Send Now" (#12)?</div>
+              <div class="flex items-center gap-2">
+                <button id="o2Allow" class="cursor-pointer px-3 py-1 rounded-md text-xs font-medium" style="background: #C96567; color: #FFFFFF;">Allow</button>
+                <button id="o2Deny" class="cursor-pointer px-3 py-1 rounded-md text-xs" style="color: #9C98A6; border: 1px solid #353140;">Cancel</button>
+              </div>
+            </div>
+
+            <!-- Bottom Quiet Control Row -->
+            <div class="px-4 py-3 flex items-center gap-2.5">
+              <button id="o2Talk" class="cursor-pointer px-3.5 py-2 rounded-lg text-xs font-medium transition-colors duration-150"
+                      style="background: #D9A441; color: #141319;">Hold to speak</button>
+              <input id="o2Input" type="text" placeholder="type a command"
+                     class="flex-1 min-w-0 bg-transparent text-xs py-1.5 border-b"
+                     style="color: #F2EFE9; border-color: #2E2B38;" />
+              <button id="o2Stop" class="cursor-pointer text-xs px-2 py-1.5 transition-colors duration-150" style="color: #C96567;">stop</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Palette & Craft Notes -->
+        <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-4">
+          <div class="text-xs font-semibold">Color palette</div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <button data-copy="#141319" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#141319;"></div>
+              <div class="p-2"><div class="font-medium">Warm ink</div><div class="font-mono text-[var(--muted-foreground)]">#141319</div></div>
+            </button>
+            <button data-copy="#F2EFE9" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#F2EFE9;"></div>
+              <div class="p-2"><div class="font-medium">Paper cream</div><div class="font-mono text-[var(--muted-foreground)]">#F2EFE9</div></div>
+            </button>
+            <button data-copy="#D9A441" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#D9A441;"></div>
+              <div class="p-2"><div class="font-medium">Molten brass</div><div class="font-mono text-[var(--muted-foreground)]">#D9A441</div></div>
+            </button>
+            <button data-copy="#C96567" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#C96567;"></div>
+              <div class="p-2"><div class="font-medium">Studio rose</div><div class="font-mono text-[var(--muted-foreground)]">#C96567</div></div>
+            </button>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Best if you love dark mode without the sci-fi neon look. Hairline rules instead of nested boxes, and a warm brass bungee line that bends when you speak.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         OPTION 3: REFRACT DAYLIGHT DOCK (Windows 11 Spotlight Pill Posture)
+         ===================================================================== -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold tracking-tight">Option 3 — Refract Daylight Dock</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Dealt by Hallmark. Horizontal spotlight pill instead of a box — sunlit frosted surface, deep pool-blue ink, expands downward only when acting or confirming.</p>
+        </div>
+        <span class="text-xs font-mono text-[var(--muted-foreground)]">Minimal horizontal dock · Native Windows feel</span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Interactive Artboard -->
+        <div class="lg:col-span-8 rounded-2xl border border-[var(--border)] p-6 md:p-10 flex items-center justify-center"
+             style="background: linear-gradient(150deg, #E8F1F8 0%, #F4F7FA 55%, #E6EEF5 100%);">
+          <div class="w-full max-w-[520px] space-y-2.5">
+            <!-- Horizontal Floating Pill -->
+            <div class="rounded-full px-3 py-2 flex items-center gap-2.5"
+                 style="background: rgba(255,255,255,0.92); border: 1px solid #CFDCE8; box-shadow: 0 14px 34px -12px rgba(15,41,66,0.18);">
+              <!-- Round Mic Action -->
+              <button id="o3Talk" title="Hold to talk (Ctrl+Space)"
+                      class="cursor-pointer w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors duration-150"
+                      style="background: #0F2942; color: #FFFFFF;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2"/>
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </button>
+
+              <!-- Center Input / Status -->
+              <input id="o3Input" type="text" placeholder="Ask Bungee anything or hold Ctrl+Space..."
+                     class="flex-1 min-w-0 bg-transparent text-xs py-1"
+                     style="color: #0F2942;" />
+
+              <!-- Compact Backend Pill -->
+              <button id="o3Backend" class="cursor-pointer px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition-colors duration-150"
+                      style="background: #E2F2F6; color: #0B5D73;">Gemini</button>
+
+              <!-- Mode Pill -->
+              <button id="o3Mode" class="cursor-pointer px-2.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition-colors duration-150"
+                      style="background: #EEF3F8; color: #476078;">Live</button>
+            </div>
+
+            <!-- Contextual Expansion Strip (only appears when listening / acting / safety) -->
+            <div id="o3Drawer" class="hidden rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                 style="background: rgba(255,255,255,0.94); border: 1px solid #CFDCE8; box-shadow: 0 12px 28px -14px rgba(15,41,66,0.16);">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span id="o3DrawerIcon" class="w-2.5 h-2.5 rounded-full shrink-0" style="background: #0E7490;"></span>
+                <span id="o3DrawerText" class="text-xs truncate" style="color: #0F2942;">Listening...</span>
+              </div>
+              <div id="o3DrawerActions" class="flex items-center gap-2 text-xs"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Palette & Craft Notes -->
+        <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-4">
+          <div class="text-xs font-semibold">Color palette</div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <button data-copy="#F8FAFC" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#F8FAFC;"></div>
+              <div class="p-2"><div class="font-medium">Sunlit glass</div><div class="font-mono text-[var(--muted-foreground)]">#F8FAFC</div></div>
+            </button>
+            <button data-copy="#0F2942" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#0F2942;"></div>
+              <div class="p-2"><div class="font-medium">Pool ink</div><div class="font-mono text-[var(--muted-foreground)]">#0F2942</div></div>
+            </button>
+            <button data-copy="#0E7490" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#0E7490;"></div>
+              <div class="p-2"><div class="font-medium">Water teal</div><div class="font-mono text-[var(--muted-foreground)]">#0E7490</div></div>
+            </button>
+            <button data-copy="#6D4C7D" class="swatch cursor-pointer text-left rounded-lg border border-[var(--border)] overflow-hidden">
+              <div class="h-9" style="background:#6D4C7D;"></div>
+              <div class="p-2"><div class="font-medium">Plum slate</div><div class="font-mono text-[var(--muted-foreground)]">#6D4C7D</div></div>
+            </button>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Best if you want zero clutter on screen — a single calm floating bar (like Spotlight / Raycast) that stays out of your way until you speak.
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="toast" class="fixed bottom-4 right-4 px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--card)] border border-[var(--border)] shadow-lg opacity-0 pointer-events-none transition-opacity duration-150"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.style.opacity = "1";
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => (t.style.opacity = "0"), 1200);
+    }
+
+    document.querySelectorAll(".swatch").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const hex = btn.dataset.copy;
+        navigator.clipboard?.writeText(hex);
+        showToast(`Copied ${hex}`);
+      });
+    });
+
+    // ---- OPTION 1 STATE ----
+    const o1 = { backend: "gemini", dry: false };
+    function renderO1() {
+      $("o1Gemini").style.background = o1.backend === "gemini" ? "#FFFFFF" : "transparent";
+      $("o1Gemini").style.color = o1.backend === "gemini" ? "#171614" : "#6F6B62";
+      $("o1Claude").style.background = o1.backend === "claude" ? "#FFFFFF" : "transparent";
+      $("o1Claude").style.color = o1.backend === "claude" ? "#171614" : "#6F6B62";
+      $("o1Mode").textContent = o1.dry ? "Dry-run" : "Live";
+      $("o1Mode").style.color = o1.dry ? "#B6360D" : "#3D3B36";
+    }
+    function setO1Sim(mode) {
+      const bars = document.querySelectorAll("#o1Bars .oled-bar");
+      $("o1Safety").classList.add("hidden");
+      if (mode === "idle") {
+        $("o1Readout").textContent = `ready · ${o1.backend}`;
+        $("o1Latency").textContent = "ctrl+space";
+        $("o1TalkLabel").textContent = "Hold to talk";
+        bars.forEach((b) => b.classList.add("paused"));
+      } else if (mode === "listening") {
+        $("o1Readout").textContent = "recording microphone...";
+        $("o1Latency").textContent = "whisper";
+        $("o1TalkLabel").textContent = "Listening...";
+        bars.forEach((b) => b.classList.remove("paused"));
+      } else if (mode === "acting") {
+        $("o1Readout").textContent = '> type #4 "lo-fi beats"';
+        $("o1Latency").textContent = "42 ms";
+        $("o1TalkLabel").textContent = "Hold to talk";
+        bars.forEach((b) => b.classList.add("paused"));
+      } else if (mode === "safety") {
+        $("o1Readout").textContent = "paused · confirm action";
+        $("o1Latency").textContent = "safety";
+        bars.forEach((b) => b.classList.add("paused"));
+        $("o1Safety").classList.remove("hidden");
+      }
+    }
+    $("o1Gemini").onclick = () => { o1.backend = "gemini"; renderO1(); setO1Sim("idle"); };
+    $("o1Claude").onclick = () => { o1.backend = "claude"; renderO1(); setO1Sim("idle"); };
+    $("o1Mode").onclick = () => { o1.dry = !o1.dry; renderO1(); };
+    $("o1Talk").onmousedown = () => setO1Sim("listening");
+    $("o1Talk").onmouseup = () => setO1Sim("acting");
+    $("o1Stop").onclick = () => setO1Sim("idle");
+    $("o1Deny").onclick = () => setO1Sim("idle");
+    $("o1Allow").onclick = () => setO1Sim("acting");
+    renderO1();
+
+    // ---- OPTION 2 STATE ----
+    const o2 = { backend: "gemini", dry: false };
+    function renderO2() {
+      $("o2Gemini").style.color = o2.backend === "gemini" ? "#D9A441" : "#7D7888";
+      $("o2Gemini").style.borderBottom = o2.backend === "gemini" ? "1.5px solid #D9A441" : "1.5px solid transparent";
+      $("o2Claude").style.color = o2.backend === "claude" ? "#C96567" : "#7D7888";
+      $("o2Claude").style.borderBottom = o2.backend === "claude" ? "1.5px solid #C96567" : "1.5px solid transparent";
+      $("o2Mode").textContent = o2.dry ? "dry-run" : "live";
+      $("o2Mode").style.color = o2.dry ? "#D9A441" : "#9C98A6";
+    }
+    function setO2Sim(mode) {
+      const cord = $("o2CordPath");
+      $("o2Safety").classList.add("hidden");
+      if (mode === "idle") {
+        $("o2Status").textContent = `Ready on ${o2.backend}`;
+        cord.setAttribute("d", "M 0 14 Q 90 14, 180 14 T 360 14");
+        cord.classList.add("paused");
+        $("o2Talk").textContent = "Hold to speak";
+      } else if (mode === "listening") {
+        $("o2Status").textContent = "Listening to voice...";
+        cord.setAttribute("d", "M 0 14 Q 60 2, 120 14 T 240 14 T 360 14");
+        cord.classList.remove("paused");
+        $("o2Talk").textContent = "Release to send";
+      } else if (mode === "acting") {
+        $("o2Status").textContent = "Acting on Chrome";
+        $("o2Transcript").textContent = '> type #4 "lo-fi beats" · press enter';
+        cord.setAttribute("d", "M 0 14 Q 90 14, 180 14 T 360 14");
+        cord.classList.add("paused");
+        $("o2Talk").textContent = "Hold to speak";
+      } else if (mode === "safety") {
+        $("o2Status").textContent = "Waiting for approval";
+        cord.classList.add("paused");
+        $("o2Safety").classList.remove("hidden");
+      }
+    }
+    $("o2Gemini").onclick = () => { o2.backend = "gemini"; renderO2(); setO2Sim("idle"); };
+    $("o2Claude").onclick = () => { o2.backend = "claude"; renderO2(); setO2Sim("idle"); };
+    $("o2Mode").onclick = () => { o2.dry = !o2.dry; renderO2(); };
+    $("o2Talk").onmousedown = () => setO2Sim("listening");
+    $("o2Talk").onmouseup = () => setO2Sim("acting");
+    $("o2Stop").onclick = () => setO2Sim("idle");
+    $("o2Deny").onclick = () => setO2Sim("idle");
+    $("o2Allow").onclick = () => setO2Sim("acting");
+    renderO2();
+
+    // ---- OPTION 3 STATE ----
+    const o3 = { backend: "gemini", dry: false };
+    function renderO3() {
+      const isGem = o3.backend === "gemini";
+      $("o3Backend").textContent = isGem ? "Gemini" : "Claude";
+      $("o3Backend").style.background = isGem ? "#E2F2F6" : "#F0E8F5";
+      $("o3Backend").style.color = isGem ? "#0B5D73" : "#6D4C7D";
+      $("o3Mode").textContent = o3.dry ? "Dry-run" : "Live";
+      $("o3Mode").style.background = o3.dry ? "#FEF3C7" : "#EEF3F8";
+      $("o3Mode").style.color = o3.dry ? "#92400E" : "#476078";
+    }
+    function setO3Sim(mode) {
+      const drawer = $("o3Drawer");
+      const actions = $("o3DrawerActions");
+      const talk = $("o3Talk");
+      talk.classList.remove("water-pulse");
+      actions.innerHTML = "";
+      if (mode === "idle") {
+        drawer.classList.add("hidden");
+        talk.style.background = "#0F2942";
+      } else if (mode === "listening") {
+        drawer.classList.remove("hidden");
+        talk.style.background = "#0E7490";
+        talk.classList.add("water-pulse");
+        $("o3DrawerIcon").style.background = "#0E7490";
+        $("o3DrawerText").textContent = "Listening locally with Whisper — release Ctrl+Space to run";
+      } else if (mode === "acting") {
+        drawer.classList.remove("hidden");
+        talk.style.background = "#0F2942";
+        $("o3DrawerIcon").style.background = "#0E7490";
+        $("o3DrawerText").textContent = `Acting via ${o3.backend}: type #4 "lo-fi beats"`;
+        const stop = document.createElement("button");
+        stop.className = "cursor-pointer px-2.5 py-1 rounded-full font-medium";
+        stop.style.cssText = "background:#EEF3F8; color:#0F2942;";
+        stop.textContent = "Stop (Esc x2)";
+        stop.onclick = () => setO3Sim("idle");
+        actions.appendChild(stop);
+      } else if (mode === "safety") {
+        drawer.classList.remove("hidden");
+        talk.style.background = "#0F2942";
+        $("o3DrawerIcon").style.background = "#B45309";
+        $("o3DrawerText").textContent = 'Allow clicking "Send Now" (#12)?';
+        const cancel = document.createElement("button");
+        cancel.className = "cursor-pointer px-2.5 py-1 rounded-full";
+        cancel.style.cssText = "background:#EEF3F8; color:#476078;";
+        cancel.textContent = "Cancel";
+        cancel.onclick = () => setO3Sim("idle");
+        const allow = document.createElement("button");
+        allow.className = "cursor-pointer px-3 py-1 rounded-full font-medium";
+        allow.style.cssText = "background:#0F2942; color:#FFFFFF;";
+        allow.textContent = "Allow";
+        allow.onclick = () => setO3Sim("acting");
+        actions.append(cancel, allow);
+      }
+    }
+    $("o3Backend").onclick = () => { o3.backend = o3.backend === "gemini" ? "claude" : "gemini"; renderO3(); };
+    $("o3Mode").onclick = () => { o3.dry = !o3.dry; renderO3(); };
+    $("o3Talk").onmousedown = () => setO3Sim("listening");
+    $("o3Talk").onmouseup = () => setO3Sim("acting");
+    renderO3();
+
+    // Global state bar
+    function setAll(mode) {
+      setO1Sim(mode);
+      setO2Sim(mode);
+      setO3Sim(mode);
+      document.querySelectorAll(".g-btn").forEach((b) => {
+        const active = b.dataset.global === mode;
+        b.style.background = active ? "var(--primary)" : "var(--background)";
+        b.style.color = active ? "var(--primary-foreground)" : "var(--foreground)";
+      });
+    }
+    document.querySelectorAll(".g-btn").forEach((b) => {
+      b.onclick = () => setAll(b.dataset.global);
+    });
+    setAll("idle");
+  </script>
+</body>
+</html>

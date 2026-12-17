@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BUNGEE — Refract Branded Design System &amp; Prototype</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html, body {
+      overflow-x: clip;
+    }
+    .board-grid {
+      background-image: radial-gradient(color-mix(in srgb, var(--foreground) 11%, transparent) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    @keyframes elasticStretch {
+      0%, 100% { transform: scaleY(0.55); }
+      50% { transform: scaleY(1.35); }
+    }
+    .elastic-wave {
+      transform-origin: center;
+      animation: elasticStretch 0.8s ease-in-out infinite;
+    }
+    .wave-still {
+      animation: none !important;
+      transform: scaleY(1);
+    }
+
+    @keyframes ringBreath {
+      0%, 100% { transform: scale(0.95); opacity: 0.85; }
+      50% { transform: scale(1.06); opacity: 1; }
+    }
+    .ring-active {
+      animation: ringBreath 1s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .elastic-wave, .ring-active {
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <!-- Board Header -->
+  <header class="sticky top-0 z-30 bg-[var(--card)] border-b border-[var(--border)] px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3 min-w-0">
+      <!-- Bungee Arc Mark -->
+      <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background: #0F2942;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="5" cy="5" r="1.6" fill="#38BDF8"/>
+          <circle cx="19" cy="5" r="1.6" fill="#38BDF8"/>
+          <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-base font-semibold tracking-tight">Bungee — Refract branded system</h1>
+        <p class="text-xs text-[var(--muted-foreground)]">Option 3 expanded with full Bungee identity, elastic voice cord, contextual drawers, and optional Twilight tint</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <div class="inline-flex p-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+        <button id="surfDaylight" class="cursor-pointer px-2.5 py-1 rounded-md font-medium transition-colors duration-150">Daylight glass</button>
+        <button id="surfTwilight" class="cursor-pointer px-2.5 py-1 rounded-md font-medium transition-colors duration-150">Twilight glass</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="board-grid max-w-7xl mx-auto p-5 md:p-8 space-y-10">
+
+    <!-- 01. BRAND IDENTITY & LOCKUPS -->
+    <section class="space-y-4">
+      <div>
+        <h2 class="text-lg font-semibold tracking-tight">01. Brand mark &amp; lockups</h2>
+        <p class="text-xs text-[var(--muted-foreground)]">A taut elastic U-cord anchored at two points with a downward-and-rebound pointer — calm, geometric, recognizable at 16px in the Windows tray.</p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Light Lockup -->
+        <div class="rounded-2xl border border-[var(--border)] p-6 flex flex-col justify-between gap-5" style="background: #F8FAFC; color: #0F2942;">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl flex items-center justify-center" style="background: #0F2942; box-shadow: 0 8px 20px -8px rgba(15,41,66,0.45);">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.1" stroke-linecap="round"/>
+                <circle cx="5" cy="5" r="1.6" fill="#38BDF8"/>
+                <circle cx="19" cy="5" r="1.6" fill="#38BDF8"/>
+                <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div>
+              <div class="text-xl font-bold tracking-tight" style="color: #0F2942; letter-spacing: -0.02em;">bungee</div>
+              <div class="text-xs" style="color: #4E657A;">Talk. Click. Done.</div>
+            </div>
+          </div>
+          <div class="text-xs font-mono" style="color: #4E657A;">Primary lockup on sunlit glass (#F8FAFC)</div>
+        </div>
+
+        <!-- Dark / Tray Lockup -->
+        <div class="rounded-2xl border border-[var(--border)] p-6 flex flex-col justify-between gap-5" style="background: #0F2942; color: #F8FAFC;">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl flex items-center justify-center" style="background: rgba(248,250,252,0.12); border: 1px solid rgba(248,250,252,0.18);">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.1" stroke-linecap="round"/>
+                <circle cx="5" cy="5" r="1.6" fill="#38BDF8"/>
+                <circle cx="19" cy="5" r="1.6" fill="#38BDF8"/>
+                <path d="M12 18.5v2.5m0 0-2-2m2 2 2-2" stroke="#38BDF8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div>
+              <div class="text-xl font-bold tracking-tight" style="color: #F8FAFC; letter-spacing: -0.02em;">bungee</div>
+              <div class="text-xs" style="color: #A8C0D6;">Windows voice agent</div>
+            </div>
+          </div>
+          <div class="text-xs font-mono" style="color: #A8C0D6;">Inverted lockup on deep pool (#0F2942)</div>
+        </div>
+
+        <!-- Compact Tray & Badge Scales -->
+        <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 flex flex-col justify-between gap-5">
+          <div class="flex items-center gap-4">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:#0F2942;">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+                <circle cx="12" cy="18.5" r="2" fill="#38BDF8"/>
+              </svg>
+            </div>
+            <div class="w-7 h-7 rounded-lg flex items-center justify-center" style="background:#0F2942;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.4" stroke-linecap="round"/>
+                <circle cx="12" cy="18.5" r="2.2" fill="#38BDF8"/>
+              </svg>
+            </div>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium" style="background:#E2F2F6; color:#0B5D73;">
+              <span>Gemini</span>
+            </div>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium" style="background:#F0E8F5; color:#6D4C7D;">
+              <span>Claude</span>
+            </div>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">Taskbar 40px, tray 24px, and dual-subscription pill badges</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02. INTERACTIVE BRANDED FLOATING DOCK PROTOTYPE -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold tracking-tight">02. Interactive branded dock prototype</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Hold the mic button, type a command, switch Gemini / Claude, collapse to the brand pill, or preview each state below.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <button data-state="idle" class="st-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] transition-colors duration-150">Idle dock</button>
+          <button data-state="listening" class="st-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] transition-colors duration-150">Listening</button>
+          <button data-state="acting" class="st-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] transition-colors duration-150">Acting + log</button>
+          <button data-state="safety" class="st-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] transition-colors duration-150">Safety gate</button>
+          <button data-state="mini" class="st-btn cursor-pointer px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] transition-colors duration-150">Mini pill</button>
+        </div>
+      </div>
+
+      <!-- Stage -->
+      <div id="stage" class="rounded-2xl border border-[var(--border)] p-6 md:p-12 min-h-[340px] flex flex-col items-center justify-center gap-4 transition-colors duration-200"
+           style="background: linear-gradient(145deg, #E7F0F7 0%, #F4F7FA 50%, #E5EEF6 100%);">
+
+        <!-- MINI TUCKED PILL (shown only in mini state) -->
+        <button id="miniPill" class="hidden cursor-pointer inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full transition-colors duration-150"
+                style="background: rgba(255,255,255,0.94); border: 1px solid #CFDCE8; box-shadow: 0 12px 28px -10px rgba(15,41,66,0.2);">
+          <span class="w-6 h-6 rounded-full flex items-center justify-center" style="background:#0F2942;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.4" stroke-linecap="round"/>
+              <circle cx="12" cy="18.5" r="2.2" fill="#38BDF8"/>
+            </svg>
+          </span>
+          <span id="miniWordmark" class="text-xs font-bold tracking-tight" style="color:#0F2942;">bungee</span>
+          <span id="miniBackend" class="text-xs font-medium px-2 py-0.5 rounded-full" style="background:#E2F2F6; color:#0B5D73;">Gemini</span>
+          <span class="text-xs font-mono" style="color:#4E657A;">Ctrl+Space</span>
+        </button>
+
+        <!-- FULL BRANDED DOCK -->
+        <div id="fullDock" class="w-full max-w-[640px] space-y-2.5">
+          <!-- Main Capsule -->
+          <div id="dockBar" class="rounded-full px-3 py-2 flex flex-wrap sm:flex-nowrap items-center gap-2.5 transition-colors duration-200"
+               style="background: rgba(255,255,255,0.94); border: 1px solid #CFDCE8; box-shadow: 0 16px 38px -14px rgba(15,41,66,0.2);">
+
+            <!-- Left Brand Anchor (Bungee Mark + Wordmark) -->
+            <div class="flex items-center gap-2 pl-1 pr-2.5 border-r shrink-0" id="brandDivider" style="border-color: #DCE6F0;">
+              <div id="brandBadge" class="w-7 h-7 rounded-full flex items-center justify-center transition-colors duration-150" style="background: #0F2942;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M5 5v6.5a7 7 0 0 0 14 0V5" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round"/>
+                  <circle cx="12" cy="18.5" r="2.2" fill="#38BDF8"/>
+                </svg>
+              </div>
+              <span id="brandName" class="text-sm font-bold tracking-tight" style="color: #0F2942; letter-spacing: -0.02em;">bungee</span>
+            </div>
+
+            <!-- Mic Button -->
+            <button id="talkBtn" title="Hold to talk (Ctrl+Space)"
+                    class="cursor-pointer w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors duration-150"
+                    style="background: #0E7490; color: #FFFFFF;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2"/>
+                <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+
+            <!-- Command Input -->
+            <input id="cmdInput" type="text" placeholder="Speak with Ctrl+Space, or type a task..."
+                   class="flex-1 min-w-[120px] bg-transparent text-xs py-1.5 focus:outline-none"
+                   style="color: #0F2942;" />
+
+            <!-- Dual Subscription Toggle -->
+            <div id="backendWrap" class="inline-flex p-0.5 rounded-full shrink-0" style="background: #EEF3F8;">
+              <button id="btnGemini" class="cursor-pointer px-2.5 py-1 rounded-full text-xs font-medium transition-colors duration-150">Gemini</button>
+              <button id="btnClaude" class="cursor-pointer px-2.5 py-1 rounded-full text-xs font-medium transition-colors duration-150">Claude</button>
+            </div>
+
+            <!-- Live / Dry-run Pill -->
+            <button id="btnMode" class="cursor-pointer px-2.5 py-1 rounded-full text-xs font-medium shrink-0 transition-colors duration-150"
+                    style="background: #DCFCE7; color: #15803D;">Live</button>
+
+            <!-- Collapse to Mini Pill -->
+            <button id="btnMini" title="Tuck into mini pill" class="cursor-pointer w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors duration-150"
+                    style="color: #4E657A;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Contextual Drawer (Listening / Acting / Safety) -->
+          <div id="drawer" class="hidden rounded-2xl px-4 py-3.5 space-y-3 transition-colors duration-200"
+               style="background: rgba(255,255,255,0.95); border: 1px solid #CFDCE8; box-shadow: 0 14px 32px -14px rgba(15,41,66,0.18);">
+
+            <!-- Listening view: Elastic Bungee Cord Wave -->
+            <div id="viewListening" class="hidden space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span id="listenTitle" class="font-medium" style="color: #0F2942;">Listening with local Whisper...</span>
+                <span class="font-mono" style="color: #4E657A;">release Ctrl+Space to run</span>
+              </div>
+              <svg class="w-full h-7 overflow-visible" viewBox="0 0 560 28" fill="none" aria-hidden="true">
+                <path id="elasticPath" class="elastic-wave" d="M 0 14 Q 70 2, 140 14 T 280 14 T 420 14 T 560 14" stroke="#0E7490" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+
+            <!-- Acting + Activity Log view -->
+            <div id="viewActing" class="hidden space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs">
+                  <span id="actBackendTag" class="px-2 py-0.5 rounded-full font-medium" style="background:#E2F2F6; color:#0B5D73;">Gemini</span>
+                  <span id="actWindow" class="font-medium" style="color: #0F2942;">Google Chrome</span>
+                  <span style="color: #4E657A;">23 elements mapped</span>
+                </div>
+                <button id="btnStop" class="cursor-pointer px-2.5 py-1 rounded-full text-xs font-medium" style="background:#FDECEC; color:#C83E37;">Stop (Esc ×2)</button>
+              </div>
+              <div id="actLog" class="rounded-xl px-3 py-2 font-mono text-xs space-y-1" style="background: #F1F5F9; color: #334E68;">
+                <div>Heard (420 ms): "search lo-fi beats on youtube"</div>
+                <div style="color: #0E7490;">&gt; click #4 ("Search") · 38 ms</div>
+                <div style="color: #15803D;">&gt; type #4 "lo-fi beats" · press enter</div>
+              </div>
+            </div>
+
+            <!-- Branded Safety Confirmation view -->
+            <div id="viewSafety" class="hidden flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background:#FEF3C7; color:#B45309;">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 3 4 7v5c0 5 3.4 9.4 8 10 4.6-.6 8-5 8-10V7l-8-4Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+                    <path d="M12 9v4m0 3h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </div>
+                <div class="text-xs space-y-0.5 min-w-0">
+                  <div class="font-semibold" style="color: #0F2942;">Bungee safety check — confirm external action</div>
+                  <div style="color: #4E657A;">Click <b>#12 "Send Now"</b> in Gmail?</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button id="btnDeny" class="cursor-pointer px-3 py-1.5 rounded-full text-xs font-medium" style="background:#EEF3F8; color:#4E657A;">Cancel</button>
+                <button id="btnAllow" class="cursor-pointer px-3.5 py-1.5 rounded-full text-xs font-semibold" style="background:#0F2942; color:#FFFFFF;">Allow action</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03. COMPLETE COLOR & TOKEN SYSTEM -->
+    <section class="space-y-3">
+      <div>
+        <h2 class="text-lg font-semibold tracking-tight">03. Refract + Bungee token sheet</h2>
+        <p class="text-xs text-[var(--muted-foreground)]">Click any token to copy its hex value. Every surface meets 4.5:1+ WCAG text contrast.</p>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+        <div id="tokenGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="toast" class="fixed bottom-4 right-4 px-3 py-1.5 rounded-lg text-xs font-mono bg-[var(--card)] border border-[var(--border)] shadow-lg opacity-0 pointer-events-none transition-opacity duration-150"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    const SURFACES = {
+      daylight: {
+        stageBg: "linear-gradient(145deg, #E7F0F7 0%, #F4F7FA 50%, #E5EEF6 100%)",
+        glass: "rgba(255,255,255,0.94)",
+        border: "#CFDCE8",
+        divider: "#DCE6F0",
+        ink: "#0F2942",
+        muted: "#4E657A",
+        well: "#EEF3F8",
+        logBg: "#F1F5F9",
+        logInk: "#334E68",
+        brandBg: "#0F2942",
+        gemBg: "#E2F2F6",
+        gemInk: "#0B5D73",
+        claBg: "#F0E8F5",
+        claInk: "#6D4C7D",
+        liveBg: "#DCFCE7",
+        liveInk: "#15803D",
+        dryBg: "#FEF3C7",
+        dryInk: "#B45309",
+      },
+      twilight: {
+        stageBg: "linear-gradient(145deg, #09111E 0%, #0E1A2B 55%, #0A1423 100%)",
+        glass: "rgba(18, 30, 48, 0.94)",
+        border: "#253B56",
+        divider: "#233852",
+        ink: "#F1F5F9",
+        muted: "#94B0C9",
+        well: "#192B44",
+        logBg: "#0D1726",
+        logInk: "#CBD8E6",
+        brandBg: "#0E7490",
+        gemBg: "#123C4D",
+        gemInk: "#67E8F9",
+        claBg: "#312345",
+        claInk: "#D8B4FE",
+        liveBg: "#123828",
+        liveInk: "#86EFAC",
+        dryBg: "#3D2B12",
+        dryInk: "#FCD34D",
+      },
+    };
+
+    const TOKENS = [
+      { name: "Sunlit Glass", hex: "#F8FAFC", role: "Dock & drawer surface" },
+      { name: "Deep Pool Ink", hex: "#0F2942", role: "Wordmark & primary text" },
+      { name: "Slate Mist", hex: "#4E657A", role: "Secondary labels & hints" },
+      { name: "Frost Border", hex: "#CFDCE8", role: "Crisp hairline edge" },
+      { name: "Bungee Teal", hex: "#0E7490", role: "Voice active & Gemini" },
+      { name: "Bungee Plum", hex: "#6D4C7D", role: "Claude active pill" },
+      { name: "Live Emerald", hex: "#15803D", role: "Live execution mode" },
+      { name: "Safety Amber", hex: "#B45309", role: "Dry-run & confirmation" },
+    ];
+
+    const state = { surface: "daylight", backend: "gemini", dry: false, view: "idle" };
+
+    function showToast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.style.opacity = "1";
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => (t.style.opacity = "0"), 1200);
+    }
+
+    function renderTokens() {
+      const grid = $("tokenGrid");
+      grid.innerHTML = "";
+      TOKENS.forEach((tk) => {
+        const b = document.createElement("button");
+        b.className = "cursor-pointer text-left rounded-xl border border-[var(--border)] overflow-hidden bg-[var(--background)] transition-colors duration-150";
+        b.innerHTML = `
+          <div class="h-10 border-b border-[var(--border)]" style="background:${tk.hex};"></div>
+          <div class="p-2.5 space-y-0.5">
+            <div class="font-semibold">${tk.name}</div>
+            <div class="font-mono text-[var(--muted-foreground)]">${tk.hex}</div>
+            <div class="text-[var(--muted-foreground)]">${tk.role}</div>
+          </div>
+        `;
+        b.onclick = () => { navigator.clipboard?.writeText(tk.hex); showToast(`Copied ${tk.hex}`); };
+        grid.appendChild(b);
+      });
+    }
+
+    function applyAll() {
+      const s = SURFACES[state.surface];
+      $("stage").style.background = s.stageBg;
+
+      // Surface buttons
+      $("surfDaylight").style.background = state.surface === "daylight" ? "var(--primary)" : "transparent";
+      $("surfDaylight").style.color = state.surface === "daylight" ? "var(--primary-foreground)" : "var(--foreground)";
+      $("surfTwilight").style.background = state.surface === "twilight" ? "var(--primary)" : "transparent";
+      $("surfTwilight").style.color = state.surface === "twilight" ? "var(--primary-foreground)" : "var(--foreground)";
+
+      // Dock + Drawer + Mini Pill surfaces
+      for (const el of [$("dockBar"), $("drawer"), $("miniPill")]) {
+        el.style.background = s.glass;
+        el.style.borderColor = s.border;
+      }
+      $("brandDivider").style.borderColor = s.divider;
+      $("brandBadge").style.background = s.brandBg;
+      $("brandName").style.color = s.ink;
+      $("miniWordmark").style.color = s.ink;
+      $("cmdInput").style.color = s.ink;
+      $("backendWrap").style.background = s.well;
+      $("btnMini").style.color = s.muted;
+      $("listenTitle").style.color = s.ink;
+      $("actWindow").style.color = s.ink;
+      $("actLog").style.background = s.logBg;
+      $("actLog").style.color = s.logInk;
+
+      // Gemini / Claude switcher
+      const isGem = state.backend === "gemini";
+      $("btnGemini").style.background = isGem ? s.gemBg : "transparent";
+      $("btnGemini").style.color = isGem ? s.gemInk : s.muted;
+      $("btnClaude").style.background = !isGem ? s.claBg : "transparent";
+      $("btnClaude").style.color = !isGem ? s.claInk : s.muted;
+
+      $("miniBackend").textContent = isGem ? "Gemini" : "Claude";
+      $("miniBackend").style.background = isGem ? s.gemBg : s.claBg;
+      $("miniBackend").style.color = isGem ? s.gemInk : s.claInk;
+
+      $("actBackendTag").textContent = isGem ? "Gemini" : "Claude";
+      $("actBackendTag").style.background = isGem ? s.gemBg : s.claBg;
+      $("actBackendTag").style.color = isGem ? s.gemInk : s.claInk;
+
+      // Mode pill
+      $("btnMode").textContent = state.dry ? "Dry-run" : "Live";
+      $("btnMode").style.background = state.dry ? s.dryBg : s.liveBg;
+      $("btnMode").style.color = state.dry ? s.dryInk : s.liveInk;
+
+      // View state
+      const isMini = state.view === "mini";
+      $("miniPill").classList.toggle("hidden", !isMini);
+      $("fullDock").classList.toggle("hidden", isMini);
+
+      const drawer = $("drawer");
+      $("viewListening").classList.add("hidden");
+      $("viewActing").classList.add("hidden");
+      $("viewSafety").classList.add("hidden");
+      $("talkBtn").classList.remove("ring-active");
+      $("talkBtn").style.background = isGem ? "#0E7490" : "#6D4C7D";
+
+      if (state.view === "idle" || isMini) {
+        drawer.classList.add("hidden");
+      } else {
+        drawer.classList.remove("hidden");
+        if (state.view === "listening") {
+          $("viewListening").classList.remove("hidden");
+          $("talkBtn").classList.add("ring-active");
+          $("elasticPath").setAttribute("stroke", isGem ? "#0E7490" : "#6D4C7D");
+        } else if (state.view === "acting") {
+          $("viewActing").classList.remove("hidden");
+        } else if (state.view === "safety") {
+          $("viewSafety").classList.remove("hidden");
+        }
+      }
+
+      document.querySelectorAll(".st-btn").forEach((b) => {
+        const active = b.dataset.state === state.view;
+        b.style.borderColor = active ? "var(--primary)" : "var(--border)";
+        b.style.fontWeight = active ? "600" : "400";
+      });
+    }
+
+    $("surfDaylight").onclick = () => { state.surface = "daylight"; applyAll(); };
+    $("surfTwilight").onclick = () => { state.surface = "twilight"; applyAll(); };
+    $("btnGemini").onclick = () => { state.backend = "gemini"; applyAll(); };
+    $("btnClaude").onclick = () => { state.backend = "claude"; applyAll(); };
+    $("btnMode").onclick = () => { state.dry = !state.dry; applyAll(); };
+    $("btnMini").onclick = () => { state.view = "mini"; applyAll(); };
+    $("miniPill").onclick = () => { state.view = "idle"; applyAll(); };
+    $("talkBtn").onmousedown = () => { state.view = "listening"; applyAll(); };
+    $("talkBtn").onmouseup = () => { state.view = "acting"; applyAll(); };
+    $("btnStop").onclick = () => { state.view = "idle"; applyAll(); };
+    $("btnDeny").onclick = () => { state.view = "idle"; applyAll(); };
+    $("btnAllow").onclick = () => { state.view = "acting"; applyAll(); };
+    $("cmdInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.value.trim()) {
+        const val = e.target.value.trim();
+        e.target.value = "";
+        if (val.toLowerCase() === "/gemini") { state.backend = "gemini"; applyAll(); return; }
+        if (val.toLowerCase() === "/claude") { state.backend = "claude"; applyAll(); return; }
+        state.view = "acting";
+        applyAll();
+      }
+    });
+    document.querySelectorAll(".st-btn").forEach((b) => {
+      b.onclick = () => { state.view = b.dataset.state; applyAll(); };
+    });
+
+    renderTokens();
+    applyAll();
+  </script>
+</body>
+</html>

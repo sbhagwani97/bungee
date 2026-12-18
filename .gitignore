@@ -10,3 +10,5 @@ build/
 .env
 .env.*
 *.log
+desktop/node_modules/
+desktop/dist/

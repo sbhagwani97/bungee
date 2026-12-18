@@ -141,6 +141,49 @@ def test_refract_ui_states_and_themes(monkeypatch, tmp_path):
     assert old_stop.is_stopped is True
 
 
+def test_electron_bridge_commands(monkeypatch, tmp_path):
+    import io
+    import json
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr("shutil.which", lambda name: f"C:\\bin\\{name}")
+    from bungee.bridge import BungeeBridge
+    from bungee.voice import HotkeyController
+
+    monkeypatch.setattr(HotkeyController, "start", lambda self: None)
+    monkeypatch.setattr(HotkeyController, "stop", lambda self: None)
+
+    buf = io.StringIO()
+    bridge = BungeeBridge(Config(backend="gemini", dry_run=True), out_stream=buf)
+
+    bridge.handle_command({"cmd": "set_setting", "args": {"key": "autoHide", "value": True}})
+    assert bridge.auto_hide is True
+
+    bridge.handle_command({"cmd": "set_setting", "args": {"key": "theme", "value": "twilight"}})
+    assert bridge.theme == "twilight"
+
+    bridge.handle_command(
+        {
+            "cmd": "save_provider",
+            "args": {"provider": "gemini", "auth": "api_key", "apiKey": "demo-key-123"},
+        }
+    )
+    assert bridge.config.gemini_api_key == "demo-key-123"
+
+    bridge.handle_command({"cmd": "switch_backend", "args": {"name": "claude"}})
+    assert bridge.config.backend == "claude"
+
+    lines = [json.loads(line) for line in buf.getvalue().splitlines() if line.strip()]
+    state_events = [e for e in lines if e["type"] == "state"]
+    assert len(state_events) >= 4
+    last = state_events[-1]["data"]
+    assert last["backend"] == "claude"
+    assert last["autoHide"] is True
+    assert last["theme"] == "twilight"
+    assert last["hasGeminiKey"] is True
+
+
+
 
 
 

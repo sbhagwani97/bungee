@@ -42,8 +42,16 @@ class LocalTranscriber:
 class PushToTalkRecorder:
     """Records 16kHz mono float32 audio while push-to-talk is held."""
 
-    def __init__(self, sample_rate: int = 16000) -> None:
+    def __init__(
+        self,
+        sample_rate: int = 16000,
+        on_level: Callable[[list[float], float], None] | None = None,
+        bands: int = 14,
+    ) -> None:
         self.sample_rate = sample_rate
+        self._on_level = on_level
+        self._bands = max(4, bands)
+        self._last_level_emit = 0.0
         self._frames: list[np.ndarray] = []
         self._stream: sd.InputStream | None = None
         self._recording = False
@@ -58,10 +66,12 @@ class PushToTalkRecorder:
             if self._recording:
                 return False
             self._frames = []
+            self._last_level_emit = 0.0
             self._stream = sd.InputStream(
                 samplerate=self.sample_rate,
                 channels=1,
                 dtype="float32",
+                blocksize=512,
                 callback=self._callback,
             )
             self._stream.start()
@@ -69,8 +79,41 @@ class PushToTalkRecorder:
             return True
 
     def _callback(self, indata: np.ndarray, _frames: int, _time_info, _status) -> None:
-        if self._recording:
-            self._frames.append(indata.copy())
+        if not self._recording:
+            return
+        chunk = indata.copy()
+        self._frames.append(chunk)
+        if self._on_level is not None:
+            now = time.monotonic()
+            if now - self._last_level_emit >= 0.032:
+                self._last_level_emit = now
+                samples = chunk.reshape(-1)
+                rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
+                # Compute simple vocal-band FFT energy buckets (120Hz..3800Hz)
+                if samples.size >= 64:
+                    windowed = samples * np.hanning(samples.size)
+                    spec = np.abs(np.fft.rfft(windowed))
+                    freqs = np.fft.rfftfreq(samples.size, d=1.0 / self.sample_rate)
+                    lo = int(np.searchsorted(freqs, 120.0))
+                    hi = max(lo + self._bands, int(np.searchsorted(freqs, 3800.0)))
+                    band_slice = spec[lo:min(hi, spec.size)]
+                    if band_slice.size >= self._bands:
+                        edges = np.linspace(0, band_slice.size, self._bands + 1, dtype=int)
+                        levels = []
+                        for i in range(self._bands):
+                            seg = band_slice[edges[i]:max(edges[i] + 1, edges[i + 1])]
+                            val = float(np.mean(seg)) / 6.0
+                            levels.append(round(min(1.0, max(0.04, val)), 3))
+                    else:
+                        norm = min(1.0, max(0.04, rms * 10.0))
+                        levels = [round(norm, 3)] * self._bands
+                else:
+                    norm = min(1.0, max(0.04, rms * 10.0))
+                    levels = [round(norm, 3)] * self._bands
+                try:
+                    self._on_level(levels, round(min(1.0, rms * 12.0), 3))
+                except Exception:
+                    pass
 
     def stop(self) -> np.ndarray:
         with self._lock:

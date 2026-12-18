@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bungee"
-version = "0.2.9"
+version = "0.3.0"
 description = "BUNGEE — Voice-controlled Windows desktop agent powered by local Whisper STT and your Gemini / Claude subscription CLIs."
 readme = "README.md"
 license = { text = "MIT" }
@@ -25,6 +25,7 @@ dependencies = [
 [project.scripts]
 bungee = "bungee.cli:main"
 bungee-ui = "bungee.ui:main"
+bungee-bridge = "bungee.bridge:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

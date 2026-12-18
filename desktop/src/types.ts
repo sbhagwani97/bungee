@@ -68,7 +68,8 @@ export interface BungeeApi {
   onLog: (cb: (entry: LogEntry) => void) => () => void;
   onTogglePalette: (cb: (open: boolean) => void) => () => void;
   onNavigateTab: (cb: (tab: string) => void) => () => void;
-  setIgnoreMouse: (ignore: boolean) => void;
+  onHudBlurred: (cb: () => void) => () => void;
+  setHudLayout: (layout: { mode: string; hidden: boolean }) => void;
   focusHud: () => void;
   blurHud: () => void;
   moveHudBy: (dx: number, dy: number) => void;

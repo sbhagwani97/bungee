@@ -183,6 +183,61 @@ def test_electron_bridge_commands(monkeypatch, tmp_path):
     assert last["hasGeminiKey"] is True
 
 
+def test_agent_loop_stops_early_on_done_and_loops(monkeypatch):
+    from bungee.actions import parse_plan
+    from bungee.planner import run_agent_task
+
+    dummy_screen = ScreenState(
+        png_bytes=b"",
+        screen_width=1920,
+        screen_height=1080,
+        image_width=1024,
+        image_height=576,
+        scale_x=1.875,
+        scale_y=1.875,
+        elements=[],
+    )
+    captures = {"count": 0}
+
+    def fake_capture(max_width=1024):
+        captures["count"] += 1
+        return dummy_screen
+
+    monkeypatch.setattr("bungee.planner.capture_screen", fake_capture)
+    monkeypatch.setattr("bungee.planner.time.sleep", lambda _s: None)
+    monkeypatch.setattr(
+        "bungee.planner.execute_action",
+        lambda act, _scr, **_kw: (act.kind != "done", f"ok:{act.kind}"),
+    )
+
+    # 1) Single-turn action + done should stop after 1 capture (never burning max_steps)
+    monkeypatch.setattr(
+        "bungee.planner.plan_next_actions",
+        lambda *_a, **_kw: (parse_plan('open "chrome"\ndone "Opened Chrome"'), ""),
+    )
+    run_agent_task("open chrome", Config(max_steps=10), log=lambda _m: None)
+    assert captures["count"] == 1
+
+    # 2) Repeated wait-only turns should stop at step 2 instead of looping to 10
+    captures["count"] = 0
+    monkeypatch.setattr(
+        "bungee.planner.plan_next_actions",
+        lambda *_a, **_kw: (parse_plan("wait 500"), ""),
+    )
+    run_agent_task("check status", Config(max_steps=10), log=lambda _m: None)
+    assert captures["count"] == 2
+
+    # 3) Repeated identical multi-action plan should stop early instead of looping to 10
+    captures["count"] = 0
+    monkeypatch.setattr(
+        "bungee.planner.plan_next_actions",
+        lambda *_a, **_kw: (parse_plan('click 100 100\ntype "hi"'), ""),
+    )
+    run_agent_task("say hi", Config(max_steps=10), log=lambda _m: None)
+    assert captures["count"] == 3
+
+
+
 
 
 

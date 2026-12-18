@@ -9,7 +9,6 @@
   justify-content: flex-end;
   padding: 12px 16px 14px;
   gap: 10px;
-  pointer-events: none;
 }
 
 .hud-interactive {

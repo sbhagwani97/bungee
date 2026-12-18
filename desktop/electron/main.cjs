@@ -27,8 +27,18 @@ let isQuitting = false;
 let lastState = null;
 const recentLogs = [];
 
-const HUD_WIDTH = 560;
-const HUD_HEIGHT = 360;
+const HUD_LAYOUTS = {
+  idle: { width: 264, height: 76 },
+  listening: { width: 380, height: 86 },
+  status: { width: 454, height: 112 },
+  'status-expanded': { width: 454, height: 278 },
+  safety: { width: 490, height: 212 },
+  palette: { width: 536, height: 352 },
+};
+
+let hudLayoutMode = 'idle';
+let hudAnchorCenterX = null;
+let hudAnchorBottomY = null;
 
 // Prevent multiple instances
 const gotLock = app.requestSingleInstanceLock();
@@ -128,10 +138,11 @@ function startPythonBridge() {
         // Surface HUD cleanly when listening or safety confirmation triggers
         if (hudWindow && !hudWindow.isDestroyed()) {
           if (msg.data.phase === 'safety') {
-            hudWindow.setIgnoreMouseEvents(false);
+            applyHudBounds('safety');
             hudWindow.show();
             hudWindow.focus();
           } else if (msg.data.phase === 'listening' && prevPhase !== 'listening') {
+            applyHudBounds('listening');
             hudWindow.showInactive();
           }
         }
@@ -180,18 +191,45 @@ function loadWindowView(win, mode, extraQuery = {}) {
   return win.loadFile(indexPath, { query: { window: mode, ...extraQuery } });
 }
 
-function positionHudBottomCenter(win) {
+function resetHudAnchor() {
   const display = screen.getPrimaryDisplay();
   const { x, y, width, height } = display.workArea;
-  const wx = Math.round(x + (width - HUD_WIDTH) / 2);
-  const wy = Math.round(y + height - HUD_HEIGHT - 12);
-  win.setPosition(wx, wy, false);
+  hudAnchorCenterX = Math.round(x + width / 2);
+  hudAnchorBottomY = Math.round(y + height - 10);
+}
+
+function applyHudBounds(mode = hudLayoutMode) {
+  if (!hudWindow || hudWindow.isDestroyed()) return;
+  const dims = HUD_LAYOUTS[mode] || HUD_LAYOUTS.idle;
+  if (hudAnchorCenterX === null || hudAnchorBottomY === null) {
+    resetHudAnchor();
+  }
+  const display = screen.getDisplayNearestPoint({ x: hudAnchorCenterX, y: hudAnchorBottomY });
+  const area = display.workArea;
+
+  const minX = area.x + 6;
+  const maxX = area.x + area.width - dims.width - 6;
+  const minY = area.y + 6;
+  const maxY = area.y + area.height - dims.height - 6;
+
+  const wx = Math.max(minX, Math.min(maxX, Math.round(hudAnchorCenterX - dims.width / 2)));
+  const wy = Math.max(minY, Math.min(maxY, Math.round(hudAnchorBottomY - dims.height)));
+
+  hudLayoutMode = mode;
+  hudWindow.setBounds({ x: wx, y: wy, width: dims.width, height: dims.height }, false);
+}
+
+function positionHudBottomCenter() {
+  resetHudAnchor();
+  applyHudBounds(hudLayoutMode);
 }
 
 function createHudWindow() {
+  resetHudAnchor();
+  const dims = HUD_LAYOUTS.idle;
   hudWindow = new BrowserWindow({
-    width: HUD_WIDTH,
-    height: HUD_HEIGHT,
+    width: dims.width,
+    height: dims.height,
     transparent: true,
     backgroundColor: '#00000000',
     frame: false,
@@ -215,14 +253,18 @@ function createHudWindow() {
   hudWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Exclude Bungee's own floating HUD from screen captures (WDA_EXCLUDEFROMCAPTURE)
   hudWindow.setContentProtection(true);
-  // Start click-through on transparent canvas; renderer toggles false when pointer hovers pill
-  hudWindow.setIgnoreMouseEvents(true, { forward: true });
 
-  positionHudBottomCenter(hudWindow);
+  applyHudBounds('idle');
   loadWindowView(hudWindow, 'hud');
 
   hudWindow.once('ready-to-show', () => {
     hudWindow.showInactive();
+  });
+
+  hudWindow.on('blur', () => {
+    if (hudWindow && !hudWindow.isDestroyed()) {
+      hudWindow.webContents.send('bungee:hud-blurred');
+    }
   });
 
   hudWindow.on('closed', () => {
@@ -338,7 +380,7 @@ function rebuildTrayMenu() {
     },
     {
       label: 'Recenter Floating Pill',
-      click: () => hudWindow && positionHudBottomCenter(hudWindow),
+      click: () => positionHudBottomCenter(),
     },
     { type: 'separator' },
     {
@@ -359,7 +401,7 @@ function rebuildTrayMenu() {
 
 function triggerCommandPalette() {
   if (!hudWindow || hudWindow.isDestroyed()) return;
-  hudWindow.setIgnoreMouseEvents(false);
+  applyHudBounds('palette');
   hudWindow.show();
   hudWindow.focus();
   hudWindow.webContents.send('bungee:toggle-palette', true);
@@ -375,18 +417,23 @@ ipcMain.on('bungee:cmd', (_event, { cmd, args }) => {
   sendToPython(cmd, args || {});
 });
 
-ipcMain.on('hud:set-ignore-mouse', (_event, ignore) => {
+ipcMain.on('hud:set-layout', (_event, { mode, hidden }) => {
   if (!hudWindow || hudWindow.isDestroyed()) return;
-  if (ignore) {
-    hudWindow.setIgnoreMouseEvents(true, { forward: true });
-  } else {
-    hudWindow.setIgnoreMouseEvents(false);
+  if (hidden) {
+    hudWindow.hide();
+    return;
+  }
+  applyHudBounds(mode || 'idle');
+  if (mode === 'palette' || mode === 'safety') {
+    hudWindow.show();
+    hudWindow.focus();
+  } else if (!hudWindow.isVisible()) {
+    hudWindow.showInactive();
   }
 });
 
 ipcMain.on('hud:focus', () => {
   if (!hudWindow || hudWindow.isDestroyed()) return;
-  hudWindow.setIgnoreMouseEvents(false);
   hudWindow.show();
   hudWindow.focus();
 });
@@ -398,14 +445,16 @@ ipcMain.on('hud:blur', () => {
 
 ipcMain.on('hud:move-by', (_event, { dx, dy }) => {
   if (!hudWindow || hudWindow.isDestroyed()) return;
-  const [x, y] = hudWindow.getPosition();
-  hudWindow.setPosition(Math.round(x + dx), Math.round(y + dy), false);
+  if (hudAnchorCenterX === null || hudAnchorBottomY === null) {
+    resetHudAnchor();
+  }
+  hudAnchorCenterX = Math.round(hudAnchorCenterX + dx);
+  hudAnchorBottomY = Math.round(hudAnchorBottomY + dy);
+  applyHudBounds(hudLayoutMode);
 });
 
 ipcMain.on('hud:recenter', () => {
-  if (hudWindow && !hudWindow.isDestroyed()) {
-    positionHudBottomCenter(hudWindow);
-  }
+  positionHudBottomCenter();
 });
 
 ipcMain.on('window:open-settings', (_event, tab) => {
@@ -457,9 +506,7 @@ app.whenReady().then(() => {
   }
 
   screen.on('display-metrics-changed', () => {
-    if (hudWindow && !hudWindow.isDestroyed()) {
-      positionHudBottomCenter(hudWindow);
-    }
+    positionHudBottomCenter();
   });
 });
 

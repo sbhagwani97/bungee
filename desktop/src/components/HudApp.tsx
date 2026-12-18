@@ -44,14 +44,22 @@ export const HudApp: React.FC = () => {
   const providerMeta = PROVIDER_META[state.backend] || PROVIDER_META.gemini;
   const hotkeyLabel = state.hotkey === 'right_alt' ? 'R Alt' : 'Ctrl Space';
 
-  // Listen for Electron global command-palette toggle
+  // Listen for Electron global command-palette toggle & blur auto-close
   useEffect(() => {
     const api = window.bungee;
     if (!api) return;
-    return api.onTogglePalette((open) => {
+    const offToggle = api.onTogglePalette((open) => {
       setPaletteOpen((prev) => (typeof open === 'boolean' ? open : !prev));
       setPickerOpen(false);
     });
+    const offBlur = api.onHudBlurred(() => {
+      setPaletteOpen(false);
+      setPickerOpen(false);
+    });
+    return () => {
+      offToggle();
+      offBlur();
+    };
   }, []);
 
   // Focus input when Command Palette opens
@@ -93,11 +101,26 @@ export const HudApp: React.FC = () => {
     return () => clearTimeout(id);
   }, [state.phase, isHovered, timelineOpen, send]);
 
-  // Manage click-through hit testing for transparent HUD window
+  // Synchronize snug transparent Electron HUD window bounds with active UI mode
   useEffect(() => {
-    const mustCapture = isHovered || paletteOpen || state.phase === 'safety';
-    window.bungee?.setIgnoreMouse(!mustCapture);
-  }, [isHovered, paletteOpen, state.phase]);
+    let mode = 'idle';
+    if (state.phase === 'safety') {
+      mode = 'safety';
+    } else if (state.phase === 'listening') {
+      mode = 'listening';
+    } else if (paletteOpen) {
+      mode = 'palette';
+    } else if (
+      state.phase === 'transcribing' ||
+      state.phase === 'acting' ||
+      state.phase === 'done' ||
+      state.phase === 'error'
+    ) {
+      mode = timelineOpen ? 'status-expanded' : 'status';
+    }
+    const hidden = state.autoHide && mode === 'idle';
+    window.bungee?.setHudLayout({ mode, hidden });
+  }, [state.phase, state.autoHide, paletteOpen, timelineOpen]);
 
   // Global keyboard shortcuts inside focused HUD (Esc / Enter for safety & palette)
   useEffect(() => {
@@ -165,6 +188,7 @@ export const HudApp: React.FC = () => {
     if (!clean) return;
     setInputText('');
     setPaletteOpen(false);
+    window.bungee?.blurHud();
     send('submit_text', { text: clean });
   };
 
@@ -176,6 +200,7 @@ export const HudApp: React.FC = () => {
       if (!clean) return;
       setInputText('');
       setPaletteOpen(false);
+      window.bungee?.blurHud();
       send('submit_text', { text: clean });
     }
   };
@@ -299,6 +324,7 @@ export const HudApp: React.FC = () => {
                       send('toggle_dry_run');
                     } else {
                       setPaletteOpen(false);
+                      window.bungee?.blurHud();
                       send('submit_text', { text: q });
                     }
                   }}

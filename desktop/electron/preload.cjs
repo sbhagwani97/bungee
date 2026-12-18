@@ -29,9 +29,14 @@ contextBridge.exposeInMainWorld('bungee', {
     ipcRenderer.on('bungee:navigate-tab', handler);
     return () => ipcRenderer.removeListener('bungee:navigate-tab', handler);
   },
+  onHudBlurred: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('bungee:hud-blurred', handler);
+    return () => ipcRenderer.removeListener('bungee:hud-blurred', handler);
+  },
 
   // HUD controls
-  setIgnoreMouse: (ignore) => ipcRenderer.send('hud:set-ignore-mouse', Boolean(ignore)),
+  setHudLayout: (layout) => ipcRenderer.send('hud:set-layout', layout),
   focusHud: () => ipcRenderer.send('hud:focus'),
   blurHud: () => ipcRenderer.send('hud:blur'),
   moveHudBy: (dx, dy) => ipcRenderer.send('hud:move-by', { dx, dy }),

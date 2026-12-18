@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from typing import Callable
 import urllib.error
 import urllib.request
@@ -32,22 +33,21 @@ Available commands:
 - open "app or url"             (e.g. open "chrome", open "notepad", open "https://youtube.com")
 - wait MS                       (e.g. wait 700 after opening an app or loading a page)
 - say "short answer"            (ONLY for pure questions where no desktop action was requested)
-- done "short verified summary" (ONLY after you visually confirm the goal succeeded on screen)
+- done "short verified summary" (emit as the final line as soon as the goal is complete)
 
 STRICT EXECUTION RULES (NEVER VIOLATE):
 1. ACT, DO NOT CHAT: Whenever the user asks to type, reply, message, search, click, open, scroll, or interact with any app, you MUST emit real desktop actions (`click`, `type`, `press`, `open`). NEVER respond with only `say` + `done`.
-2. COMPLETE THE FULL INTENT:
-   - To type into a chat/search/input box: first `click` directly inside the visible text input area (prefer `#N` if listed, otherwise exact center X Y of the input box), then `type "exact text"`.
-   - If the user asked to search, send, reply, or message someone (or says "and send" / "and submit"), also emit `press enter` (or click the Send/Search button) right after `type`.
-3. VERIFY VISUALLY BEFORE `done`:
-   - NEVER emit `done` on the same turn that you `click`, `type`, or `open` unless it is a trivial one-shot command. End the turn WITHOUT `done` so you receive a fresh screenshot on the next turn.
-   - On the next turn, INSPECT THE NEW SCREENSHOT carefully. Did the text actually appear in the box? Did the page/app actually change?
-   - If the previous `click` or `type` had NO visible effect on the screenshot, DO NOT emit `done`! Retry by clicking a better coordinate (or using `click X Y` directly on the input box interior) and typing again.
-4. NEVER HALLUCINATE SUCCESS: Never claim you typed, clicked, or sent something unless you can literally see the result in the latest screenshot.
-5. NO WAIT LOOPS & NO REPEATING FAILED CLICKS:
-   - NEVER output a standalone `wait` turn if you already waited on the previous turn. Only use `wait` right after `open` or a navigation click in the SAME turn.
-   - If clicking a coordinate did not change the screen, NEVER click the exact same X Y again — pick a different element, scroll, or use a keyboard shortcut (`ctrl+l`, `tab`, `open "url"`).
-6. COORDINATE PRECISION: Image X Y coordinates are in the downscaled screenshot's pixel dimensions (given in the prompt). Always aim for the exact center of the target input field or button.
+2. COMPLETE THE FULL INTENT IN ONE TURN WHEN POSSIBLE:
+   - To type into a visible chat/search/input box: emit `click` inside the input box (prefer `#N` if listed, otherwise exact center X Y), then `type "exact text"`, and if the user asked to search/send/reply/submit, also emit `press enter` (or click Send) in the SAME turn.
+   - If the action(s) in THIS turn complete the user's entire request (e.g. opening an app/URL, scrolling, clicking a button, pressing a shortcut, or typing + pressing enter in an already-visible input), append `done "short summary"` as the LAST line of this turn so Bungee stops immediately without taking extra screenshots.
+3. ONLY CONTINUE TO ANOTHER TURN WHEN A NEW SCREEN IS REQUIRED:
+   - Omit `done` ONLY when you genuinely cannot complete the remaining steps until a new window, page, or menu appears (for example: `open "chrome"` followed by waiting to see the page before clicking a link inside it).
+   - On any follow-up turn, FIRST check `Actions already taken` and the current screenshot. If the user's goal is ALREADY accomplished (e.g. the app/page opened, the text was typed or sent, the button was clicked), immediately output ONLY `done "short summary"`. Do NOT keep checking, waiting, or re-doing completed actions.
+   - Only retry if the screenshot clearly shows the previous action missed or failed (for example, wrong window or missed click).
+4. NO WAIT LOOPS & NO REPEATING FAILED ACTIONS:
+   - NEVER output a standalone `wait` turn if you already waited or if the goal is already visible on screen. Only use `wait` right after `open` or a navigation click in the SAME turn.
+   - If an action did not change the screen, NEVER repeat the exact same action — pick a different element, coordinate, or keyboard shortcut (`ctrl+l`, `tab`, `open "url"`).
+5. COORDINATE PRECISION: Image X Y coordinates are in the downscaled screenshot's pixel dimensions (given in the prompt). Always aim for the exact center of the target input field or button.
 """
 
 
@@ -748,8 +748,8 @@ def run_agent_task(
     history: list[str] = []
     completed = False
     consecutive_waits = 0
-    last_click_raw = ""
-    repeat_clicks = 0
+    last_plan_sig: tuple[str, ...] = ()
+    repeat_plans = 0
 
     for step in range(1, config.max_steps + 1):
         if stop_signal and stop_signal.is_stopped:
@@ -759,12 +759,17 @@ def run_agent_task(
         log(f"[dim]Step {step}/{config.max_steps}: capturing screen & UI tree...[/dim]")
         screen = capture_screen(max_width=config.screenshot_max_width)
 
-        # Inject anti-stuck nudges if the model is looping on wait or repeating the exact same click
+        # Inject anti-stuck nudges if the model is looping on wait or repeating the exact same plan
         effective_request = user_request
         if consecutive_waits >= 1:
-            effective_request += " [SYSTEM: Do NOT emit 'wait' alone again. Take a concrete click/type/press/open action now, or emit done.]"
-        if repeat_clicks >= 2:
-            effective_request += f" [SYSTEM: Your previous `{last_click_raw}` did not work. Do NOT repeat it — try a different coordinate, element, or shortcut.]"
+            effective_request += (
+                " [SYSTEM: Do NOT emit 'wait' alone again. If the goal is already complete, emit ONLY `done \"...\"`; otherwise take a concrete action now.]"
+            )
+        if repeat_plans >= 1 and last_plan_sig:
+            effective_request += (
+                f" [SYSTEM: You already executed `{'; '.join(last_plan_sig)}`. "
+                "If the goal is complete, emit ONLY `done \"...\"`. Otherwise try a different element, coordinate, or shortcut.]"
+            )
 
         log(f"[cyan]Planning via {config.backend} ({config.active_model() or 'default'})...[/cyan]")
         actions, raw = plan_next_actions(
@@ -796,27 +801,30 @@ def run_agent_task(
             completed = True
             break
 
-        # Track wait-only turns and repeated identical clicks
+        # Stop cleanly if the model stalls on consecutive wait-only turns
         if all(a.kind == "wait" for a in actions):
             consecutive_waits += 1
             if consecutive_waits >= 2:
-                log("[yellow]Skipped repeated wait-only turn.[/yellow]")
-                history.append("wait skipped (already waited)")
-                continue
+                log("[yellow]Stopping early — model repeated wait with no further actions.[/yellow]")
+                completed = bool(history)
+                break
         else:
             consecutive_waits = 0
 
-        if len(actions) == 1 and actions[0].kind == "click":
-            if actions[0].raw == last_click_raw:
-                repeat_clicks += 1
-            else:
-                last_click_raw = actions[0].raw
-                repeat_clicks = 1
+        # Track repeated identical plans (single or multi-action) and break out if stuck
+        plan_sig = tuple(a.raw.strip().lower() for a in actions if a.kind != "wait")
+        if plan_sig and plan_sig == last_plan_sig:
+            repeat_plans += 1
+            if repeat_plans >= 2:
+                log("[yellow]Stopping early — repeated the same action plan with no new progress.[/yellow]")
+                break
         else:
-            last_click_raw = ""
-            repeat_clicks = 0
+            last_plan_sig = plan_sig
+            repeat_plans = 0
 
         finished = False
+        acted_on_ui = False
+        ended_with_wait = False
         for action in actions:
             keep_going, status = execute_action(
                 action,
@@ -829,6 +837,11 @@ def run_agent_task(
             )
             log(f"  [green]>[/green] {action.raw}  [dim]-> {status}[/dim]")
             history.append(f"{action.raw} => {status}")
+            if action.kind in ("click", "double", "rightclick", "type", "press", "open", "drag", "scroll"):
+                acted_on_ui = True
+                ended_with_wait = False
+            elif action.kind == "wait":
+                ended_with_wait = True
             if not keep_going:
                 finished = True
                 if action.kind == "done":
@@ -837,6 +850,10 @@ def run_agent_task(
 
         if finished or config.dry_run:
             break
+
+        # Give Windows/apps a brief moment to paint UI changes before capturing the next screenshot
+        if acted_on_ui and not ended_with_wait and step < config.max_steps:
+            time.sleep(0.35)
 
     if not completed and not (stop_signal and stop_signal.is_stopped) and not config.dry_run:
         log(f"[yellow]Reached {config.max_steps} steps — say 'continue' to keep going.[/yellow]")
